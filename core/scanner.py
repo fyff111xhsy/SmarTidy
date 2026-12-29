@@ -49,9 +49,13 @@ def scan_directory(
     errors: list[str] = []
     total_size = 0
 
-    for current_root, dir_names, file_names in os.walk(root):
+    for current_root, dir_names, file_names in os.walk(root, followlinks=False):
         dir_names[:] = [
-            d for d in dir_names if d not in excluded_dirs and not d.startswith(".")
+            d
+            for d in dir_names
+            if d not in excluded_dirs
+            and not d.startswith(".")
+            and not (Path(current_root) / d).is_symlink()
         ]
         if not include_subdirs:
             dir_names[:] = []
@@ -60,6 +64,8 @@ def scan_directory(
             if fname.startswith("."):
                 continue
             fpath = Path(current_root) / fname
+            if fpath.is_symlink():
+                continue
             try:
                 stat = fpath.stat()
             except OSError as exc:

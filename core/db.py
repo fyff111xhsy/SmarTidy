@@ -9,26 +9,29 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
+from contextlib import closing
 from pathlib import Path
 
 from core.models import ExecutionReport
 
 
 class HistoryDB:
-    """轻量 SQLite 历史记录存储。"""
+    """轻量 SQLite 历史记录存储（线程安全 + 显式关闭连接）。"""
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
         self._init_schema()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path)
+        conn = sqlite3.connect(self.db_path, timeout=5.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         return conn
 
     def _init_schema(self) -> None:
-        with self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS batches (
@@ -57,7 +60,7 @@ class HistoryDB:
 
     def save_report(self, report: ExecutionReport) -> None:
         """持久化一次执行批次及其所有操作记录。"""
-        with self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             conn.execute(
                 """
                 INSERT INTO batches (
@@ -93,21 +96,38 @@ class HistoryDB:
 
     def list_batches(self) -> list[dict]:
         """按时间倒序返回历史批次摘要。"""
-        with self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn:
             rows = conn.execute(
                 "SELECT * FROM batches ORDER BY created_at DESC, rowid DESC"
             ).fetchall()
             return [dict(row) for row in rows]
 
+    def get_batch(self, batch_id: str) -> dict | None:
+        """查询单个批次摘要。"""
+        with self._lock, closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT * FROM batches WHERE batch_id = ?",
+                (batch_id,),
+            ).fetchone()
+            return dict(row) if row is not None else None
+
     def get_batch_operations(self, batch_id: str) -> list[dict]:
         """查询某批次的所有操作记录（逆序供 Undo 回滚）。"""
-        with self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn:
             rows = conn.execute(
                 "SELECT * FROM operations WHERE batch_id = ? ORDER BY id DESC",
                 (batch_id,),
             ).fetchall()
             return [dict(row) for row in rows]
 
+    def mark_operation_status(self, op_id: int, status: str, message: str = "") -> None:
+        """更新单条操作记录的状态（如 undone / undo_conflict），保证部分撤销幂等性。"""
+        with self._lock, closing(self._connect()) as conn, conn:
+            conn.execute(
+                "UPDATE operations SET status = ?, message = ? WHERE id = ?",
+                (status, message, op_id),
+            )
+
     def mark_batch_undone(self, batch_id: str) -> None:
-        with self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             conn.execute("UPDATE batches SET is_undone = 1 WHERE batch_id = ?", (batch_id,))

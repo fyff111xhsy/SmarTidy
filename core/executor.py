@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import uuid
 from collections.abc import Callable
@@ -15,6 +16,8 @@ from pathlib import Path
 
 from core.db import HistoryDB
 from core.models import ExecutionReport, OperationRecord, PlanItem
+
+_MONTH_FOLDER_RE = re.compile(r"^\d{4}-\d{2}$")
 
 
 def resolve_conflict_path(target_path: Path) -> Path:
@@ -118,7 +121,9 @@ def execute_plan(
 
 
 def undo_batch(batch_id: str, db: HistoryDB) -> dict[str, int]:
-    """按逆序撤销指定批次的成功操作，并清理产生的空目录。"""
+    """按逆序撤销指定批次的成功操作，并在安全边界内清理产生的空目录。"""
+    batch_info = db.get_batch(batch_id)
+    batch_root = Path(batch_info["root_dir"]).resolve() if batch_info else None
     operations = db.get_batch_operations(batch_id)
     restored = 0
     conflicts = 0
@@ -135,17 +140,29 @@ def undo_batch(batch_id: str, db: HistoryDB) -> dict[str, int]:
             continue
         if old_path.exists():
             conflicts += 1
+            db.mark_operation_status(op["id"], "undo_conflict", "原路径已存在同名文件，已跳过保护")
             continue
         old_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(moved_path), str(old_path))
-        candidate_dirs.add(moved_path.parent)
+        db.mark_operation_status(op["id"], "undone", "已撤销还原")
+
+        parent_dir = moved_path.parent
+        candidate_dirs.add(parent_dir)
+        # hybrid 模式下目标路径为 root / category / YYYY-MM / file，允许同步清理空的 category 父目录
+        if _MONTH_FOLDER_RE.match(parent_dir.name):
+            candidate_dirs.add(parent_dir.parent)
         restored += 1
 
-    # 尝试清理已经为空的新建分类目录
+    # 严格限制清理范围：绝不删除批次根目录、盘符根目录或非空目录
     for folder in sorted(candidate_dirs, key=lambda p: len(p.parts), reverse=True):
         try:
-            if folder.exists() and not any(folder.iterdir()):
-                folder.rmdir()
+            resolved = folder.resolve()
+            if resolved == resolved.parent:
+                continue
+            if batch_root is not None and resolved == batch_root:
+                continue
+            if resolved.exists() and not any(resolved.iterdir()):
+                resolved.rmdir()
         except OSError:
             pass
 
