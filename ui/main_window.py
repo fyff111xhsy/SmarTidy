@@ -156,6 +156,8 @@ class MainWindow(ctk.CTk):
             on_view_details=self._handle_view_batch_details,
             on_open_dir=self._handle_open_history_dir,
             on_export_csv=self._handle_export_batch_csv,
+            on_delete_batch=self._handle_delete_batch,
+            on_clear_undone=self._handle_clear_undone_batches,
         )
         self.settings_view = SettingsView(
             self.content,
@@ -185,6 +187,7 @@ class MainWindow(ctk.CTk):
         else:
             self.theme_switch.deselect()
         self.preview_view.set_mode_value(settings.default_organize_mode)
+        self.preview_view.set_cleanup_source_dirs(settings.cleanup_empty_source_dirs)
 
     def _show_page(self, key: str) -> None:
         self.app_state.active_page = key
@@ -212,6 +215,7 @@ class MainWindow(ctk.CTk):
         self.scan_view.set_scanning(target)
         include_subdirs = self.app_state.user_settings.include_subdirs
         detect_duplicates = self.app_state.user_settings.detect_duplicates
+        include_dotfiles = self.app_state.user_settings.include_dotfiles
 
         def worker() -> None:
             try:
@@ -219,6 +223,7 @@ class MainWindow(ctk.CTk):
                     target,
                     include_subdirs=include_subdirs,
                     detect_duplicates=detect_duplicates,
+                    include_dotfiles=include_dotfiles,
                 )
                 self.after(0, lambda r=result: self._on_scan_done(r))
             except Exception as exc:  # noqa: BLE001
@@ -360,6 +365,7 @@ class MainWindow(ctk.CTk):
         root_dir = self.app_state.selected_dir
         plans_snapshot = list(self.app_state.current_plans)
         export_fmt = self.app_state.user_settings.auto_export_format
+        cleanup_sources = self.preview_view.should_cleanup_source_dirs()
 
         def on_progress(current: int, total: int, message: str) -> None:
             self.after(
@@ -368,7 +374,13 @@ class MainWindow(ctk.CTk):
             )
 
         def worker() -> None:
-            report = execute_plan(root_dir, plans_snapshot, db=self.db, on_progress=on_progress)
+            report = execute_plan(
+                root_dir,
+                plans_snapshot,
+                db=self.db,
+                on_progress=on_progress,
+                cleanup_empty_source_dirs=cleanup_sources,
+            )
             exported: list[str] = []
             if export_fmt in ("markdown", "both"):
                 md_path = self.config.data_dir / f"report_{report.batch_id}.md"
@@ -449,3 +461,30 @@ class MainWindow(ctk.CTk):
             messagebox.showinfo("导出成功", f"批次 {batch_id} CSV 报告已导出至：\n{out_path}")
         except OSError as exc:
             messagebox.showerror("导出失败", str(exc))
+
+    def _remove_batch_reports(self, batch_id: str) -> None:
+        """仅清理 data/ 目录下对应批次的 report 文件，绝不触碰用户业务文件。"""
+        for ext in ("md", "csv"):
+            report_file = self.config.data_dir / f"report_{batch_id}.{ext}"
+            try:
+                if report_file.exists() and report_file.is_file():
+                    report_file.unlink()
+            except OSError:
+                pass
+
+    def _handle_delete_batch(self, batch_id: str) -> None:
+        deleted = self.db.delete_batch(batch_id)
+        if deleted:
+            self._remove_batch_reports(batch_id)
+            messagebox.showinfo("已删除", f"历史记录 {batch_id} 及对应报告已移除（用户真实文件未受影响）。")
+        self.history_view.render_batches(self.db.list_batches())
+
+    def _handle_clear_undone_batches(self) -> None:
+        removed_ids = self.db.delete_undone_batches()
+        for bid in removed_ids:
+            self._remove_batch_reports(bid)
+        if removed_ids:
+            messagebox.showinfo("已清空", f"已移除 {len(removed_ids)} 条已撤销历史记录。")
+        else:
+            messagebox.showinfo("提示", "当前没有已撤销的历史记录。")
+        self.history_view.render_batches(self.db.list_batches())

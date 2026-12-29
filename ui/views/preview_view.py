@@ -106,18 +106,18 @@ class PreviewView(ctk.CTkFrame):
         ).grid(row=0, column=4, padx=(0, 12), pady=(12, 6))
 
         opt_row = ctk.CTkFrame(cfg_card, fg_color="transparent")
-        opt_row.grid(row=1, column=0, columnspan=5, sticky="ew", padx=14, pady=(4, 12))
+        opt_row.grid(row=1, column=0, columnspan=5, sticky="ew", padx=14, pady=(4, 4))
 
         default_mode_label = ORGANIZE_MODE_LABELS.get(
             self.app_state.user_settings.default_organize_mode,
-            "按类型归档",
+            "按类型（一级）",
         )
         self.mode_var = ctk.StringVar(value=default_mode_label)
         self.mode_menu = ctk.CTkOptionMenu(
             opt_row,
             variable=self.mode_var,
             values=list(ORGANIZE_MODE_LABELS.values()),
-            width=126,
+            width=156,
             height=32,
             corner_radius=theme.RADIUS_BTN,
         )
@@ -144,8 +144,23 @@ class PreviewView(ctk.CTkFrame):
             checkbox_height=18,
         ).pack(side="left", padx=(0, 14))
 
+        action_row = ctk.CTkFrame(cfg_card, fg_color="transparent")
+        action_row.grid(row=2, column=0, columnspan=5, sticky="ew", padx=14, pady=(2, 12))
+
+        self.cleanup_source_var = ctk.BooleanVar(
+            value=self.app_state.user_settings.cleanup_empty_source_dirs
+        )
+        ctk.CTkCheckBox(
+            action_row,
+            text="移动后清理变空的源子目录（仅清理本次移走过文件的子目录）",
+            variable=self.cleanup_source_var,
+            font=ctk.CTkFont(size=12),
+            checkbox_width=18,
+            checkbox_height=18,
+        ).pack(side="left")
+
         self.exec_btn = ctk.CTkButton(
-            opt_row,
+            action_row,
             text="安全执行整理",
             width=116,
             height=34,
@@ -158,7 +173,7 @@ class PreviewView(ctk.CTkFrame):
         self.exec_btn.pack(side="right")
 
         self.generate_btn = ctk.CTkButton(
-            opt_row,
+            action_row,
             text="生成预览方案",
             width=112,
             height=34,
@@ -336,8 +351,15 @@ class PreviewView(ctk.CTkFrame):
 
     def set_mode_value(self, mode_key: str) -> None:
         """供设置页保存后同步归档方式下拉框的中文显示。"""
-        label = ORGANIZE_MODE_LABELS.get(mode_key, "按类型归档")
+        label = ORGANIZE_MODE_LABELS.get(mode_key, "按类型（一级）")
         self.mode_var.set(label)
+
+    def set_cleanup_source_dirs(self, enabled: bool) -> None:
+        """供设置页保存后同步清理源空目录勾选框。"""
+        self.cleanup_source_var.set(enabled)
+
+    def should_cleanup_source_dirs(self) -> bool:
+        return bool(self.cleanup_source_var.get())
 
     def _get_mode_key(self) -> str:
         return ORGANIZE_LABEL_TO_MODE.get(self.mode_var.get(), "type")

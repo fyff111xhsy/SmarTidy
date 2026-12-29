@@ -17,7 +17,8 @@ import customtkinter as ctk
 from ui import theme
 
 ORGANIZE_MODE_LABELS: dict[str, str] = {
-    "type": "按类型归档",
+    "type": "按类型（一级）",
+    "type_sub": "按类型（二级细分）",
     "month": "按年月归档",
     "hybrid": "类型+年月混合",
 }

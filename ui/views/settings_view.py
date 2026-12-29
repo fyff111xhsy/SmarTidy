@@ -80,6 +80,8 @@ class SettingsView(ctk.CTkFrame):
         )
         self.pref_subdirs_var = ctk.BooleanVar(value=settings.include_subdirs)
         self.pref_dup_var = ctk.BooleanVar(value=settings.detect_duplicates)
+        self.pref_dotfiles_var = ctk.BooleanVar(value=settings.include_dotfiles)
+        self.pref_cleanup_var = ctk.BooleanVar(value=settings.cleanup_empty_source_dirs)
         self.pref_export_var = ctk.StringVar(
             value=EXPORT_FORMAT_LABELS.get(settings.auto_export_format, "Markdown")
         )
@@ -102,7 +104,7 @@ class SettingsView(ctk.CTkFrame):
             pref_card,
             variable=self.pref_mode_var,
             values=list(ORGANIZE_MODE_LABELS.values()),
-            width=136,
+            width=158,
             height=30,
         ).grid(row=1, column=3, padx=(4, 16), pady=6, sticky="w")
 
@@ -124,8 +126,21 @@ class SettingsView(ctk.CTkFrame):
             pref_card, text="自动检测重复文件", variable=self.pref_dup_var, font=ctk.CTkFont(size=12)
         ).grid(row=2, column=3, padx=(4, 16), pady=6, sticky="w")
 
+        ctk.CTkCheckBox(
+            pref_card,
+            text="扫描点开头配置文件（如 .gitignore）",
+            variable=self.pref_dotfiles_var,
+            font=ctk.CTkFont(size=12),
+        ).grid(row=3, column=0, columnspan=2, padx=16, pady=6, sticky="w")
+        ctk.CTkCheckBox(
+            pref_card,
+            text="移动后清理变空的源子目录（默认关闭）",
+            variable=self.pref_cleanup_var,
+            font=ctk.CTkFont(size=12),
+        ).grid(row=3, column=2, columnspan=2, padx=16, pady=6, sticky="w")
+
         btn_row = ctk.CTkFrame(pref_card, fg_color="transparent")
-        btn_row.grid(row=3, column=0, columnspan=4, sticky="ew", padx=16, pady=(8, 14))
+        btn_row.grid(row=4, column=0, columnspan=4, sticky="ew", padx=16, pady=(8, 14))
         ctk.CTkButton(
             btn_row,
             text="保存常规设置",
@@ -291,6 +306,8 @@ class SettingsView(ctk.CTkFrame):
         )
         settings.include_subdirs = bool(self.pref_subdirs_var.get())
         settings.detect_duplicates = bool(self.pref_dup_var.get())
+        settings.include_dotfiles = bool(self.pref_dotfiles_var.get())
+        settings.cleanup_empty_source_dirs = bool(self.pref_cleanup_var.get())
         settings.auto_export_format = EXPORT_LABEL_TO_FORMAT.get(  # type: ignore[assignment]
             self.pref_export_var.get(), "markdown"
         )
@@ -305,9 +322,11 @@ class SettingsView(ctk.CTkFrame):
         fresh.save(self.config.settings_path)
         self.app_state.user_settings = fresh
         self.pref_appearance_var.set(APPEARANCE_LABELS.get(fresh.appearance_mode, "跟随系统"))
-        self.pref_mode_var.set(ORGANIZE_MODE_LABELS.get(fresh.default_organize_mode, "按类型归档"))
+        self.pref_mode_var.set(ORGANIZE_MODE_LABELS.get(fresh.default_organize_mode, "按类型（一级）"))
         self.pref_subdirs_var.set(fresh.include_subdirs)
         self.pref_dup_var.set(fresh.detect_duplicates)
+        self.pref_dotfiles_var.set(fresh.include_dotfiles)
+        self.pref_cleanup_var.set(fresh.cleanup_empty_source_dirs)
         self.pref_export_var.set(EXPORT_FORMAT_LABELS.get(fresh.auto_export_format, "Markdown"))
         self._on_settings_changed()
         self.refresh_rules_ui()

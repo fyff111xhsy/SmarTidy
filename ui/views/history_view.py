@@ -22,12 +22,16 @@ class HistoryView(ctk.CTkFrame):
         on_view_details: Callable[[str], None],
         on_open_dir: Callable[[str], None],
         on_export_csv: Callable[[str], None],
+        on_delete_batch: Callable[[str], None],
+        on_clear_undone: Callable[[], None],
     ) -> None:
         super().__init__(parent, fg_color="transparent")
         self._on_undo_batch = on_undo_batch
         self._on_view_details = on_view_details
         self._on_open_dir = on_open_dir
         self._on_export_csv = on_export_csv
+        self._on_delete_batch = on_delete_batch
+        self._on_clear_undone = on_clear_undone
         self._undo_buttons: list[ctk.CTkButton] = []
         self._is_undoing = False
 
@@ -36,11 +40,29 @@ class HistoryView(ctk.CTkFrame):
         self._build_ui()
 
     def _build_ui(self) -> None:
+        top_bar = ctk.CTkFrame(self, fg_color="transparent")
+        top_bar.grid(row=0, column=0, sticky="ew", pady=(0, 14))
+        top_bar.grid_columnconfigure(0, weight=1)
+
         build_page_header(
-            self,
+            top_bar,
             "历史批次与一键撤销",
-            "每一次整理都会记录完整路径日志，支持查看明细、导出 CSV 或按逆序无损还原。",
-        ).grid(row=0, column=0, sticky="ew", pady=(0, 14))
+            "记录每次整理路径日志；删除记录仅清理数据库与对应报告，绝不删磁盘真实文件。",
+        ).grid(row=0, column=0, sticky="w")
+
+        self.clear_undone_btn = ctk.CTkButton(
+            top_bar,
+            text="清空已撤销记录",
+            width=120,
+            height=32,
+            corner_radius=theme.RADIUS_BTN,
+            fg_color=theme.COLOR_SURFACE_MUTED,
+            hover_color=theme.BADGE_ERROR_BG,
+            text_color=theme.COLOR_TEXT_SECONDARY,
+            font=ctk.CTkFont(size=12, weight="bold"),
+            command=self._confirm_clear_undone,
+        )
+        self.clear_undone_btn.grid(row=0, column=1, sticky="e", padx=(12, 0))
 
         self.history_scroll = ctk.CTkScrollableFrame(
             self,
@@ -162,7 +184,7 @@ class HistoryView(ctk.CTkFrame):
                 undo_btn = ctk.CTkButton(
                     actions,
                     text="撤销中..." if self._is_undoing else "一键撤销",
-                    width=82,
+                    width=78,
                     height=30,
                     corner_radius=theme.RADIUS_BADGE,
                     fg_color=theme.BADGE_ERROR_BG,
@@ -172,12 +194,50 @@ class HistoryView(ctk.CTkFrame):
                     state="disabled" if self._is_undoing else "normal",
                     command=lambda b=bid: self._confirm_undo(b),
                 )
-                undo_btn.pack(side="left")
+                undo_btn.pack(side="left", padx=(0, 4))
                 self._undo_buttons.append(undo_btn)
+
+            is_undone = bool(batch["is_undone"])
+            ctk.CTkButton(
+                actions,
+                text="删除记录",
+                width=70,
+                height=30,
+                corner_radius=theme.RADIUS_BADGE,
+                fg_color="transparent",
+                hover_color=theme.BADGE_ERROR_BG,
+                text_color=theme.COLOR_TEXT_SECONDARY,
+                border_width=1,
+                border_color=theme.COLOR_BORDER,
+                font=ctk.CTkFont(size=11),
+                command=lambda b=bid, u=is_undone: self._confirm_delete(b, u),
+            ).pack(side="left")
 
     def _confirm_undo(self, batch_id: str) -> None:
         if messagebox.askyesno("确认撤销", f"确定将批次 {batch_id} 的所有文件还原回原位置吗？"):
             self._on_undo_batch(batch_id)
+
+    def _confirm_delete(self, batch_id: str, is_undone: bool) -> None:
+        if is_undone:
+            ok = messagebox.askyesno(
+                "删除历史记录",
+                f"确定删除已撤销的批次记录 {batch_id} 及对应报告吗？\n（不会删除磁盘上的任何用户文件）",
+            )
+        else:
+            ok = messagebox.askyesno(
+                "重要提醒：尚未撤销",
+                f"批次 {batch_id} 尚未撤销！\n删除记录后将无法再对该批次执行一键撤销（磁盘上已归档的用户文件不受任何影响）。\n\n确定要删除吗？",
+                icon="warning",
+            )
+        if ok:
+            self._on_delete_batch(batch_id)
+
+    def _confirm_clear_undone(self) -> None:
+        if messagebox.askyesno(
+            "清空已撤销记录",
+            "确定清空所有「已撤销」状态的历史记录及对应报告吗？\n（未撤销的批次与磁盘上的用户文件均不受影响）",
+        ):
+            self._on_clear_undone()
 
     def show_batch_details_modal(self, batch_id: str, operations: list[dict]) -> None:
         """弹出独立窗口展示某批次的完整操作明细。"""
