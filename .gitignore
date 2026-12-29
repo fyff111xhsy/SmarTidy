@@ -25,6 +25,7 @@ output_reports/
 
 # Local Developer Guide (not for GitHub)
 DEV_GUIDE.md
+PROJECT_REVIEW_BRIEF.md
 
 # Build & Packaging
 build/

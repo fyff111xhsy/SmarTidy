@@ -89,7 +89,7 @@ class AppConfig:
             mock_mode=mock_mode,
             ai_api_key=os.getenv("AI_API_KEY", "").strip(),
             ai_base_url=os.getenv("AI_BASE_URL", "https://api.deepseek.com").strip(),
-            ai_model=os.getenv("AI_MODEL", "deepseek-chat").strip(),
+            ai_model=os.getenv("AI_MODEL", "deepseek-v4-flash").strip(),
             ai_timeout_seconds=timeout,
             data_dir=data_dir,
         )
