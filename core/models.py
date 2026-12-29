@@ -76,6 +76,7 @@ class LibraryProfile:
 
     root_dir: Path
     categories: list[LibraryCategoryProfile] = field(default_factory=list)
+    files_by_size: dict[int, list[Path]] = field(default_factory=dict)
 
 
 @dataclass(slots=True)

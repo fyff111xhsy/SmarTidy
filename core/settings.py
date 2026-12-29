@@ -95,6 +95,66 @@ RULE_PROFILES: dict[str, dict[str, object]] = {
 }
 
 
+_WINDOWS_RESERVED_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{i}" for i in range(1, 10)}
+    | {f"LPT{i}" for i in range(1, 10)}
+)
+_ILLEGAL_WIN_CHARS_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def validate_category_name(name: str) -> str:
+    """校验自定义分类名称是否可安全用作单层文件夹名，非法时抛出 ValueError。"""
+    cleaned = name.strip()
+    if not cleaned:
+        raise ValueError("分类名称不能为空。")
+    if cleaned in {".", ".."} or ".." in cleaned:
+        raise ValueError("分类名称不能包含路径穿越符号（..）。")
+    if "/" in cleaned or "\\" in cleaned or _ILLEGAL_WIN_CHARS_RE.search(cleaned):
+        raise ValueError('分类名称不能包含非法路径字符（< > : " / \\ | ? *）。')
+    if cleaned.endswith((".", " ")):
+        raise ValueError("分类名称不能以句号或空格结尾。")
+    stem = cleaned.split(".")[0].upper()
+    if stem in _WINDOWS_RESERVED_NAMES:
+        raise ValueError(f"分类名称不能使用 Windows 系统保留名（{stem}）。")
+    return cleaned
+
+
+def upsert_custom_category(
+    categories: dict[str, list[str]],
+    category_name: str,
+    extensions: list[str],
+) -> list[tuple[str, str]]:
+    """新增或更新自定义分类规则，自动将冲突扩展名从其他旧分类中迁出。
+
+    返回迁移记录列表：`[(扩展名, 原分类名), ...]`，供 UI 提示用户。
+    """
+    clean_name = validate_category_name(category_name)
+    ext_set = {e.lower() for e in extensions}
+    migrated: list[tuple[str, str]] = []
+    empty_cats: list[str] = []
+
+    for existing_cat, existing_exts in list(categories.items()):
+        if existing_cat == clean_name:
+            continue
+        remaining: list[str] = []
+        for ext in existing_exts:
+            if ext.lower() in ext_set:
+                migrated.append((ext, existing_cat))
+            else:
+                remaining.append(ext)
+        if remaining:
+            categories[existing_cat] = remaining
+        else:
+            empty_cats.append(existing_cat)
+
+    for old_cat in empty_cats:
+        categories.pop(old_cat, None)
+
+    categories[clean_name] = list(extensions)
+    return migrated
+
+
 def parse_extensions(raw_text: str) -> list[str]:
     """将用户输入的扩展名字符串规范化为去重后的小写列表（自动补全前导点号）。"""
     tokens = [t.strip().lower() for t in re.split(r"[,，;；\s]+", raw_text) if t.strip()]
@@ -130,6 +190,8 @@ class UserSettings:
     custom_categories: dict[str, list[str]] = field(
         default_factory=lambda: clone_profile_categories("default")
     )
+    last_source_dir: str = ""
+    last_target_dir: str = ""
 
     def get_active_categories(self) -> dict[str, tuple[str, ...]]:
         """返回当前生效的 `{分类名: (扩展名元组...)}` 规则表。"""
@@ -187,6 +249,9 @@ class UserSettings:
         if not custom_cats:
             custom_cats = clone_profile_categories("default")
 
+        last_source = data.get("last_source_dir", "")
+        last_target = data.get("last_target_dir", "")
+
         return cls(
             appearance_mode=appearance,
             default_organize_mode=org_mode,
@@ -195,4 +260,6 @@ class UserSettings:
             auto_export_format=export_fmt,
             active_profile=profile,
             custom_categories=custom_cats,
+            last_source_dir=last_source if isinstance(last_source, str) else "",
+            last_target_dir=last_target if isinstance(last_target, str) else "",
         )

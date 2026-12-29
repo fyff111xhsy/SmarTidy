@@ -24,6 +24,27 @@ def export_csv_report(report: ExecutionReport, output_path: Path) -> Path:
     return output_path
 
 
+def export_batch_csv(batch_id: str, operations: list[dict], output_path: Path) -> Path:
+    """将历史批次操作记录（来自数据库）按正序导出为 UTF-8-SIG CSV。"""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    ordered = sorted(operations, key=lambda op: op.get("id", 0))
+    with output_path.open("w", newline="", encoding="utf-8-sig") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(["批次ID", "原路径", "目标路径", "动作", "状态", "说明"])
+        for op in ordered:
+            writer.writerow(
+                [
+                    batch_id,
+                    op.get("source_path", ""),
+                    op.get("target_path", ""),
+                    op.get("action", ""),
+                    op.get("status", ""),
+                    op.get("message", ""),
+                ]
+            )
+    return output_path
+
+
 def export_markdown_report(report: ExecutionReport, output_path: Path) -> Path:
     """将执行结果导出为简洁的 Markdown 报告。"""
     output_path.parent.mkdir(parents=True, exist_ok=True)
