@@ -16,7 +16,7 @@ from ui.components.widgets import (
     format_size,
     make_badge,
 )
-from ui.state import AppState
+from ui.state import AppState, reassign_plan_to_existing_dir
 
 
 class PreviewView(ctk.CTkFrame):
@@ -36,7 +36,7 @@ class PreviewView(ctk.CTkFrame):
         self._on_execute_plan = on_execute_plan
 
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(5, weight=1)
+        self.grid_rowconfigure(6, weight=1)
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -263,9 +263,30 @@ class PreviewView(ctk.CTkFrame):
         ).grid(row=0, column=7)
 
         list_shell = build_surface_card(self)
-        list_shell.grid(row=5, column=0, sticky="nsew")
+        list_shell.grid(row=6, column=0, sticky="nsew")
         list_shell.grid_columnconfigure(0, weight=1)
         list_shell.grid_rowconfigure(0, weight=1)
+
+        # 执行实时进度条区域（仅在执行过程中显示）
+        self.progress_frame = build_surface_card(self)
+        self.progress_frame.grid_columnconfigure(0, weight=1)
+        self.progress_label = ctk.CTkLabel(
+            self.progress_frame,
+            text="准备执行...",
+            anchor="w",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=theme.COLOR_TEXT,
+        )
+        self.progress_label.grid(row=0, column=0, padx=14, pady=(10, 4), sticky="ew")
+        self.progress_bar = ctk.CTkProgressBar(
+            self.progress_frame,
+            height=10,
+            corner_radius=5,
+            progress_color=theme.COLOR_PRIMARY,
+            fg_color=theme.COLOR_SURFACE_MUTED,
+        )
+        self.progress_bar.set(0)
+        self.progress_bar.grid(row=1, column=0, padx=14, pady=(0, 12), sticky="ew")
 
         self.preview_scroll = ctk.CTkScrollableFrame(list_shell, fg_color="transparent")
         self.preview_scroll.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
@@ -451,13 +472,56 @@ class PreviewView(ctk.CTkFrame):
             badge_text, bg, fg = "重复隔离", theme.BADGE_DUP_BG, theme.BADGE_DUP_FG
         elif plan.source == "ai":
             badge_text, bg, fg = "AI 建议", theme.BADGE_AI_BG, theme.BADGE_AI_FG
+        elif plan.source == "manual":
+            badge_text, bg, fg = f"改派 · {plan.category}", theme.BADGE_AI_BG, theme.BADGE_AI_FG
         else:
             badge_text, bg, fg = plan.category, theme.BADGE_MATCH_BG, theme.BADGE_MATCH_FG
 
-        make_badge(row, badge_text, bg, fg).grid(row=0, column=2, rowspan=2, padx=12, pady=10, sticky="e")
+        right_box = ctk.CTkFrame(row, fg_color="transparent")
+        right_box.grid(row=0, column=2, rowspan=2, padx=12, pady=10, sticky="e")
 
-    def set_executing(self, running: bool) -> None:
+        library_dirs = self.state.allowed_library_dir_names()
+        if self.state.library_profile is not None and plan.requires_new_dir and library_dirs:
+            placeholder = "改派到现有目录..."
+            reassign_var = ctk.StringVar(value=placeholder)
+            lib_root = self.state.library_profile.root_dir
+
+            def on_reassign(
+                choice: str,
+                p: PlanItem = plan,
+                root: Path = lib_root,
+            ) -> None:
+                if choice == placeholder:
+                    return
+                reassign_plan_to_existing_dir(p, root, choice)
+                self.render_preview(f"已将「{p.source_path.name}」改派到现有目录「{choice}」")
+
+            ctk.CTkOptionMenu(
+                right_box,
+                variable=reassign_var,
+                values=[placeholder, *library_dirs],
+                width=142,
+                height=26,
+                corner_radius=theme.RADIUS_BADGE,
+                font=ctk.CTkFont(size=11),
+                command=on_reassign,
+            ).pack(side="left", padx=(0, 8))
+
+        make_badge(right_box, badge_text, bg, fg).pack(side="left")
+
+    def set_executing(self, running: bool, total: int = 0) -> None:
         self.exec_btn.configure(
             state="disabled" if running else "normal",
             text="执行中..." if running else "安全执行整理",
         )
+        if running:
+            self.progress_bar.set(0)
+            self.progress_label.configure(text=f"正在执行整理：0 / {total}")
+            self.progress_frame.grid(row=5, column=0, sticky="ew", pady=(0, 8))
+        else:
+            self.progress_frame.grid_forget()
+
+    def update_progress(self, current: int, total: int, message: str) -> None:
+        ratio = current / total if total > 0 else 1.0
+        self.progress_bar.set(min(1.0, max(0.0, ratio)))
+        self.progress_label.configure(text=f"已处理 {current}/{total} · {message}")

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from core.models import LibraryCategoryProfile, LibraryProfile, PlanItem
 from core.settings import UserSettings
-from ui.state import AppState
+from ui.state import AppState, reassign_plan_to_existing_dir
 
 
 def test_app_state_filtering_counts_and_library_dirs(tmp_path: Path) -> None:
@@ -56,3 +56,14 @@ def test_app_state_filtering_counts_and_library_dirs(tmp_path: Path) -> None:
     assert [p.source_path.name for p in state.filtered_plans()] == ["b.mp3"]
     state.preview_filter = "all"
     assert [p.source_path.name for p in state.filtered_plans("课程")] == ["a.pdf"]
+
+    # 测试图书馆模式下的“改派到现有目录”逻辑
+    pending_item = state.current_plans[1]
+    reassign_plan_to_existing_dir(pending_item, tmp_path, "课程资料")
+    assert pending_item.category == "课程资料"
+    assert pending_item.target_path == tmp_path / "课程资料" / "b.mp3"
+    assert pending_item.requires_new_dir is False
+    assert pending_item.user_approved is True
+    assert pending_item.selected is True
+    assert pending_item.source == "manual"
+    assert state.pending_new_dir_names() == []

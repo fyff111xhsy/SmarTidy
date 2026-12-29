@@ -67,3 +67,21 @@ class AppState:
         if self.library_profile is None:
             return []
         return [cat.name for cat in self.library_profile.categories]
+
+
+def reassign_plan_to_existing_dir(
+    plan: PlanItem,
+    library_root: Path,
+    existing_dir_name: str,
+) -> None:
+    """将图书馆模式下“需请示新建目录”的条目改派到用户指定的现有目录。"""
+    clean_name = existing_dir_name.strip()
+    if not clean_name:
+        return
+    plan.category = clean_name
+    plan.target_path = library_root / clean_name / plan.source_path.name
+    plan.requires_new_dir = False
+    plan.user_approved = True
+    plan.selected = True
+    plan.source = "manual"
+    plan.reason = f"手动改派到现有目录「{clean_name}」"

@@ -291,13 +291,19 @@ class MainWindow(ctk.CTk):
         if not messagebox.askyesno("确认执行", f"将安全移动 {selected_count} 个文件（可随时撤销），是否继续？"):
             return
 
-        self.preview_view.set_executing(True)
+        self.preview_view.set_executing(True, total=selected_count)
         root_dir = self.state.selected_dir
         plans_snapshot = list(self.state.current_plans)
         export_fmt = self.state.user_settings.auto_export_format
 
+        def on_progress(current: int, total: int, message: str) -> None:
+            self.after(
+                0,
+                lambda c=current, t=total, m=message: self._on_execute_progress(c, t, m),
+            )
+
         def worker() -> None:
-            report = execute_plan(root_dir, plans_snapshot, db=self.db)
+            report = execute_plan(root_dir, plans_snapshot, db=self.db, on_progress=on_progress)
             exported: list[str] = []
             if export_fmt in ("markdown", "both"):
                 md_path = self.config.data_dir / f"report_{report.batch_id}.md"
@@ -311,6 +317,11 @@ class MainWindow(ctk.CTk):
             self.after(0, lambda r=report, s=summary_path: self._on_execute_done(r, s))
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _on_execute_progress(self, current: int, total: int, message: str) -> None:
+        if not self.winfo_exists():
+            return
+        self.preview_view.update_progress(current, total, message)
 
     def _on_execute_done(self, report: ExecutionReport, report_summary: str) -> None:
         if not self.winfo_exists():
