@@ -7,8 +7,10 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from core.models import ExecutionReport, LibraryProfile, PlanItem, ScanResult
 from core.settings import UserSettings
@@ -28,6 +30,8 @@ class AppState:
     last_report: ExecutionReport | None = None
     preview_filter: str = "all"
     preview_limit: int = PREVIEW_PAGE_SIZE
+    preview_view_mode: Literal["list", "grouped"] = "list"
+    collapsed_groups: set[str] = field(default_factory=set)
     last_notice: str = ""
     active_page: str = "scan"
 
@@ -67,6 +71,36 @@ class AppState:
         if self.library_profile is None:
             return []
         return [cat.name for cat in self.library_profile.categories]
+
+    def grouped_plans(
+        self,
+        keyword: str = "",
+        out_root: Path | None = None,
+    ) -> list[tuple[str, list[PlanItem]]]:
+        """按目标相对父目录分组，含待请示项的分组排在前面，其余按名称排序。"""
+        base = out_root or self.target_dir or (self.last_scan.root_dir if self.last_scan else None)
+        groups: dict[str, list[PlanItem]] = defaultdict(list)
+
+        for plan in self.filtered_plans(keyword):
+            parent = plan.target_path.parent
+            if base is not None:
+                try:
+                    rel_parent = parent.relative_to(base)
+                    key = str(rel_parent) if str(rel_parent) != "." else plan.category
+                except ValueError:
+                    key = plan.category
+            else:
+                key = plan.category
+            # 统一使用正斜杠展示
+            key = key.replace("\\", "/")
+            groups[key].append(plan)
+
+        def sort_key(entry: tuple[str, list[PlanItem]]) -> tuple[int, str]:
+            name, items = entry
+            has_pending = any(p.requires_new_dir and not p.user_approved for p in items)
+            return (0 if has_pending else 1, name.lower())
+
+        return sorted(groups.items(), key=sort_key)
 
 
 def reassign_plan_to_existing_dir(

@@ -3,7 +3,8 @@
 文件作用：
 - 组装左侧导航栏与 4 个独立页面视图（`ScanView`、`PreviewView`、`HistoryView`、`SettingsView`）。
 - 统一管理 `AppState` 会话状态、亮/暗主题切换与后台工作线程调度。
-- 所有后台线程通过 `self.after(0, ...)` 回到主线程刷新界面，并在回调入口校验 `self.winfo_exists()`。
+- 所有耗时操作（扫描、方案生成/图书馆扫描/AI 增强、执行整理、一键撤销）均在后台线程运行，
+  通过 `self.after(0, ...)` 回到主线程刷新界面，并在回调入口校验 `self.winfo_exists()`。
 """
 
 from __future__ import annotations
@@ -19,13 +20,13 @@ from core.config import AppConfig
 from core.db import HistoryDB
 from core.executor import execute_plan, undo_batch
 from core.library import generate_library_plan, scan_library
-from core.models import ExecutionReport, ScanResult
-from core.reporter import export_csv_report, export_markdown_report
+from core.models import ExecutionReport, LibraryProfile, PlanItem, ScanResult
+from core.reporter import export_batch_csv, export_csv_report, export_markdown_report
 from core.rules import generate_rule_plan, validate_target_directory
 from core.scanner import scan_directory
 from core.settings import RULE_PROFILES, UserSettings
 from ui import theme
-from ui.components.widgets import make_badge
+from ui.components.widgets import ORGANIZE_MODE_LABELS, make_badge, open_in_file_manager
 from ui.state import AppState
 from ui.views.history_view import HistoryView
 from ui.views.preview_view import PreviewView
@@ -34,7 +35,10 @@ from ui.views.settings_view import SettingsView
 
 
 class MainWindow(ctk.CTk):
-    """SmartTidy 主应用窗口（精简壳层）。"""
+    """SmartTidy 主应用窗口（精简壳层）。
+
+    注意：严禁在本类使用 `self.state` 属性名，以免遮蔽 `tkinter.Tk.state()` 方法。
+    """
 
     def __init__(self, config: AppConfig, db: HistoryDB) -> None:
         super().__init__()
@@ -43,8 +47,8 @@ class MainWindow(ctk.CTk):
         self.app_state = AppState(user_settings=UserSettings.load(config.settings_path))
 
         self.title("SmartTidy · 智能文件整理助手")
-        self.geometry("1100x720")
-        self.minsize(900, 580)
+        self.geometry("1120x740")
+        self.minsize(920, 600)
         ctk.set_appearance_mode(self.app_state.user_settings.appearance_mode)
         ctk.set_default_color_theme("blue")
         self.configure(fg_color=theme.COLOR_BG)
@@ -132,20 +136,26 @@ class MainWindow(ctk.CTk):
         self.content.grid_columnconfigure(0, weight=1)
         self.content.grid_rowconfigure(0, weight=1)
 
+        settings = self.app_state.user_settings
         self.scan_view = ScanView(
             self.content,
             on_start_scan=self._start_scan,
-            on_goto_preview=lambda: self._show_page("preview"),
+            on_goto_preview=self._goto_preview_with_auto_plan,
+            initial_dir=settings.last_source_dir,
         )
         self.preview_view = PreviewView(
             self.content,
             self.app_state,
             on_generate_plan=self._generate_plan,
             on_execute_plan=self._execute_current_plan,
+            initial_target_dir=settings.last_target_dir,
         )
         self.history_view = HistoryView(
             self.content,
             on_undo_batch=self._handle_undo,
+            on_view_details=self._handle_view_batch_details,
+            on_open_dir=self._handle_open_history_dir,
+            on_export_csv=self._handle_export_batch_csv,
         )
         self.settings_view = SettingsView(
             self.content,
@@ -174,7 +184,7 @@ class MainWindow(ctk.CTk):
             self.theme_switch.select()
         else:
             self.theme_switch.deselect()
-        self.preview_view.mode_var.set(settings.default_organize_mode)
+        self.preview_view.set_mode_value(settings.default_organize_mode)
 
     def _show_page(self, key: str) -> None:
         self.app_state.active_page = key
@@ -190,6 +200,12 @@ class MainWindow(ctk.CTk):
 
         if key == "history":
             self.history_view.render_batches(self.db.list_batches())
+
+    def _goto_preview_with_auto_plan(self) -> None:
+        """从扫描页跳转到预览页；若已扫描且暂无方案，自动触发一次预览生成。"""
+        self._show_page("preview")
+        if self.app_state.last_scan is not None and not self.app_state.current_plans:
+            self.preview_view.trigger_generate()
 
     # ---------- 后台扫描调度 ----------
     def _start_scan(self, target: Path) -> None:
@@ -216,6 +232,11 @@ class MainWindow(ctk.CTk):
             return
         self.app_state.selected_dir = result.root_dir
         self.app_state.last_scan = result
+        self.app_state.current_plans = []
+        self.app_state.library_profile = None
+        # U4: 记住最近扫描目录
+        self.app_state.user_settings.last_source_dir = str(result.root_dir)
+        self.app_state.user_settings.save(self.config.settings_path)
         self.scan_view.show_scan_result(result)
 
     def _on_scan_error(self, message: str) -> None:
@@ -223,63 +244,107 @@ class MainWindow(ctk.CTk):
             return
         self.scan_view.show_scan_error(message)
 
-    # ---------- 方案生成与执行调度 ----------
+    # ---------- 后台方案生成调度（B1: 避免扫描图书馆/AI 请求阻塞主线程）----------
     def _generate_plan(self, raw_target: str, mode: str, library_mode: bool, use_ai: bool) -> None:
-        if not self.app_state.last_scan:
+        scan_result = self.app_state.last_scan
+        if not scan_result:
             messagebox.showwarning("提示", "请先在「扫描与体检」页完成目录扫描。")
             return
 
         target_path = Path(raw_target) if raw_target else None
         try:
-            resolved_target = validate_target_directory(self.app_state.last_scan.root_dir, target_path)
+            resolved_target = validate_target_directory(scan_result.root_dir, target_path)
         except ValueError as exc:
             messagebox.showerror("目标目录无效", str(exc))
             return
 
+        if library_mode and not raw_target:
+            messagebox.showwarning("提示", "开启「图书馆模式」时，请先选择现有的图书馆目标目录。")
+            return
+
+        # U4: 记住最近目标目录
+        self.app_state.user_settings.last_target_dir = raw_target
+        self.app_state.user_settings.save(self.config.settings_path)
+
         active_categories = self.app_state.user_settings.get_active_categories()
-        profile_label = RULE_PROFILES[self.app_state.user_settings.active_profile]["label"]
-        self.app_state.target_dir = resolved_target
+        profile_label = str(RULE_PROFILES[self.app_state.user_settings.active_profile]["label"])
+        detect_lib_dup = self.app_state.user_settings.detect_duplicates
 
-        if library_mode:
-            if not raw_target:
-                messagebox.showwarning("提示", "开启「图书馆模式」时，请先选择现有的图书馆目标目录。")
-                return
+        self.preview_view.set_generating(True)
+
+        def worker() -> None:
             try:
-                profile = scan_library(resolved_target)
-            except OSError as exc:
-                messagebox.showerror("无法读取图书馆目录", str(exc))
-                return
-            self.app_state.library_profile = profile
-            plans = generate_library_plan(self.app_state.last_scan, profile, categories=active_categories)
-            cat_names = "、".join(c.name for c in profile.categories) or "空目录"
-            notice = f"图书馆模式（画像：{profile_label}）· 已识别：{cat_names}"
-        else:
-            self.app_state.library_profile = None
-            plans = generate_rule_plan(
-                self.app_state.last_scan,
-                mode=mode,  # type: ignore[arg-type]
-                categories=active_categories,
-                target_root=resolved_target,
-            )
-            notice = f"已按「{profile_label}」/ {mode} 规则生成方案"
+                lib_profile: LibraryProfile | None = None
+                if library_mode:
+                    lib_profile = scan_library(resolved_target)
+                    plans = generate_library_plan(
+                        scan_result,
+                        lib_profile,
+                        categories=active_categories,
+                        detect_library_duplicates=detect_lib_dup,
+                    )
+                    cat_names = "、".join(c.name for c in lib_profile.categories) or "空目录"
+                    notice = f"图书馆模式（画像：{profile_label}）· 已识别：{cat_names}"
+                else:
+                    plans = generate_rule_plan(
+                        scan_result,
+                        mode=mode,  # type: ignore[arg-type]
+                        categories=active_categories,
+                        target_root=resolved_target,
+                    )
+                    mode_label = ORGANIZE_MODE_LABELS.get(mode, mode)
+                    notice = f"已按「{profile_label}」/ {mode_label} 生成方案"
 
-        if use_ai:
-            allowed_dirs = self.app_state.allowed_library_dir_names() if library_mode else None
-            ai_res = enhance_plan_with_ai(
-                plans,
-                self.config,
-                root_dir=resolved_target,
-                allowed_dirs=allowed_dirs,
-            )
-            plans = ai_res.plans
-            notice = f"{notice} · {ai_res.notice}"
+                if use_ai:
+                    allowed_dirs = [c.name for c in lib_profile.categories] if lib_profile is not None else None
+                    ai_res = enhance_plan_with_ai(
+                        plans,
+                        self.config,
+                        root_dir=resolved_target,
+                        allowed_dirs=allowed_dirs,
+                    )
+                    plans = ai_res.plans
+                    notice = f"{notice} · {ai_res.notice}"
 
+                self.after(
+                    0,
+                    lambda t=resolved_target, lp=lib_profile, ps=plans, n=notice: self._on_generate_plan_done(
+                        t, lp, ps, n
+                    ),
+                )
+            except Exception as exc:  # noqa: BLE001
+                err_msg = str(exc)
+                self.after(0, lambda m=err_msg: self._on_generate_plan_error(m))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_generate_plan_done(
+        self,
+        resolved_target: Path,
+        lib_profile: LibraryProfile | None,
+        plans: list[PlanItem],
+        notice: str,
+    ) -> None:
+        if not self.winfo_exists():
+            return
+        self.preview_view.set_generating(False)
+        self.app_state.target_dir = resolved_target
+        self.app_state.library_profile = lib_profile
         self.app_state.current_plans = plans
+        self.app_state.collapsed_groups.clear()
         self.app_state.preview_filter = "all"
         self.app_state.preview_limit = theme.PREVIEW_PAGE_SIZE
         self.preview_view.set_filter("all")
         self.preview_view.render_preview(notice)
 
+    def _on_generate_plan_error(self, message: str) -> None:
+        if not self.winfo_exists():
+            return
+        self.preview_view.set_generating(False)
+        self.preview_view.show_empty(f"生成方案失败：{message}")
+        messagebox.showerror("生成方案失败", message)
+
+    # ---------- 后台执行调度 ----------
     def _execute_current_plan(self) -> None:
         if not self.app_state.selected_dir or not self.app_state.current_plans:
             messagebox.showwarning("提示", "请先生成预览方案。")
@@ -338,10 +403,49 @@ class MainWindow(ctk.CTk):
         )
         self._show_page("history")
 
+    # ---------- 历史与撤销调度（B1: 撤销迁入后台线程）----------
     def _handle_undo(self, batch_id: str) -> None:
-        res = undo_batch(batch_id, self.db)
+        self.history_view.set_undoing(True)
+
+        def worker() -> None:
+            try:
+                res = undo_batch(batch_id, self.db)
+                self.after(0, lambda r=res: self._on_undo_done(r))
+            except Exception as exc:  # noqa: BLE001
+                err_msg = str(exc)
+                self.after(0, lambda m=err_msg: self._on_undo_error(m))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_undo_done(self, res: dict[str, int]) -> None:
+        if not self.winfo_exists():
+            return
+        self.history_view.set_undoing(False)
         messagebox.showinfo(
             "撤销完成",
             f"已还原：{res['restored']} 个\n原位冲突跳过：{res['conflicts']} 个\n文件缺失：{res['missing']} 个",
         )
         self.history_view.render_batches(self.db.list_batches())
+
+    def _on_undo_error(self, message: str) -> None:
+        if not self.winfo_exists():
+            return
+        self.history_view.set_undoing(False)
+        messagebox.showerror("撤销失败", message)
+
+    def _handle_view_batch_details(self, batch_id: str) -> None:
+        operations = self.db.get_batch_operations(batch_id)
+        self.history_view.show_batch_details_modal(batch_id, operations)
+
+    def _handle_open_history_dir(self, raw_dir: str) -> None:
+        if not open_in_file_manager(Path(raw_dir)):
+            messagebox.showerror("无法打开", f"目录不存在或无法打开：{raw_dir}")
+
+    def _handle_export_batch_csv(self, batch_id: str) -> None:
+        operations = self.db.get_batch_operations(batch_id)
+        out_path = self.config.data_dir / f"report_{batch_id}.csv"
+        try:
+            export_batch_csv(batch_id, operations, out_path)
+            messagebox.showinfo("导出成功", f"批次 {batch_id} CSV 报告已导出至：\n{out_path}")
+        except OSError as exc:
+            messagebox.showerror("导出失败", str(exc))

@@ -1,15 +1,61 @@
-"""UI 可复用基础组件库。
+"""UI 可复用基础组件库与中文显示映射。
 
 文件作用：
-- 提供统一的页面标题栏、圆角表面卡片、状态徽章与字节格式化辅助函数。
-- 仅依赖 `customtkinter` 与 `ui/theme.py`，不掺杂任何业务逻辑。
+- 提供统一的页面标题栏、圆角表面卡片、状态徽章、字节格式化与系统文件管理器打开函数。
+- 集中管理英文枚举值与中文显示标签的双向映射，确保各视图文案统一且内部逻辑保持稳定。
 """
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import customtkinter as ctk
 
 from ui import theme
+
+ORGANIZE_MODE_LABELS: dict[str, str] = {
+    "type": "按类型归档",
+    "month": "按年月归档",
+    "hybrid": "类型+年月混合",
+}
+ORGANIZE_LABEL_TO_MODE: dict[str, str] = {v: k for k, v in ORGANIZE_MODE_LABELS.items()}
+
+APPEARANCE_LABELS: dict[str, str] = {
+    "System": "跟随系统",
+    "Light": "浅色",
+    "Dark": "深色",
+}
+APPEARANCE_LABEL_TO_MODE: dict[str, str] = {v: k for k, v in APPEARANCE_LABELS.items()}
+
+EXPORT_FORMAT_LABELS: dict[str, str] = {
+    "markdown": "Markdown",
+    "csv": "CSV",
+    "both": "Markdown + CSV",
+    "none": "不自动导出",
+}
+EXPORT_LABEL_TO_FORMAT: dict[str, str] = {v: k for k, v in EXPORT_FORMAT_LABELS.items()}
+
+
+def open_in_file_manager(path: Path) -> bool:
+    """在系统文件管理器中打开指定目录（路径不存在或失败时返回 False）。"""
+    target = path.expanduser()
+    if target.is_file():
+        target = target.parent
+    if not target.exists():
+        return False
+    try:
+        if sys.platform == "win32":
+            os.startfile(str(target))  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(target)])
+        else:
+            subprocess.Popen(["xdg-open", str(target)])
+        return True
+    except OSError:
+        return False
 
 
 def format_size(num_bytes: int) -> str:

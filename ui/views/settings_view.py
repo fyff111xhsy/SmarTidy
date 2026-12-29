@@ -13,9 +13,20 @@ from core.settings import (
     UserSettings,
     clone_profile_categories,
     parse_extensions,
+    upsert_custom_category,
 )
 from ui import theme
-from ui.components.widgets import build_page_header, build_surface_card, make_badge
+from ui.components.widgets import (
+    APPEARANCE_LABEL_TO_MODE,
+    APPEARANCE_LABELS,
+    EXPORT_FORMAT_LABELS,
+    EXPORT_LABEL_TO_FORMAT,
+    ORGANIZE_LABEL_TO_MODE,
+    ORGANIZE_MODE_LABELS,
+    build_page_header,
+    build_surface_card,
+    make_badge,
+)
 from ui.state import AppState
 
 
@@ -61,24 +72,38 @@ class SettingsView(ctk.CTkFrame):
         ).grid(row=0, column=0, columnspan=4, padx=16, pady=(14, 10), sticky="w")
 
         settings = self.app_state.user_settings
-        self.pref_appearance_var = ctk.StringVar(value=settings.appearance_mode)
-        self.pref_mode_var = ctk.StringVar(value=settings.default_organize_mode)
+        self.pref_appearance_var = ctk.StringVar(
+            value=APPEARANCE_LABELS.get(settings.appearance_mode, "跟随系统")
+        )
+        self.pref_mode_var = ctk.StringVar(
+            value=ORGANIZE_MODE_LABELS.get(settings.default_organize_mode, "按类型归档")
+        )
         self.pref_subdirs_var = ctk.BooleanVar(value=settings.include_subdirs)
         self.pref_dup_var = ctk.BooleanVar(value=settings.detect_duplicates)
-        self.pref_export_var = ctk.StringVar(value=settings.auto_export_format)
+        self.pref_export_var = ctk.StringVar(
+            value=EXPORT_FORMAT_LABELS.get(settings.auto_export_format, "Markdown")
+        )
 
         ctk.CTkLabel(pref_card, text="界面主题", font=ctk.CTkFont(size=12), text_color=theme.COLOR_TEXT_SECONDARY).grid(
             row=1, column=0, padx=(16, 8), pady=6, sticky="w"
         )
         ctk.CTkOptionMenu(
-            pref_card, variable=self.pref_appearance_var, values=["System", "Light", "Dark"], width=120, height=30
+            pref_card,
+            variable=self.pref_appearance_var,
+            values=list(APPEARANCE_LABELS.values()),
+            width=136,
+            height=30,
         ).grid(row=1, column=1, padx=4, pady=6, sticky="w")
 
         ctk.CTkLabel(
             pref_card, text="默认归档方式", font=ctk.CTkFont(size=12), text_color=theme.COLOR_TEXT_SECONDARY
         ).grid(row=1, column=2, padx=(16, 8), pady=6, sticky="w")
         ctk.CTkOptionMenu(
-            pref_card, variable=self.pref_mode_var, values=["type", "month", "hybrid"], width=120, height=30
+            pref_card,
+            variable=self.pref_mode_var,
+            values=list(ORGANIZE_MODE_LABELS.values()),
+            width=136,
+            height=30,
         ).grid(row=1, column=3, padx=(4, 16), pady=6, sticky="w")
 
         ctk.CTkLabel(
@@ -87,8 +112,8 @@ class SettingsView(ctk.CTkFrame):
         ctk.CTkOptionMenu(
             pref_card,
             variable=self.pref_export_var,
-            values=["markdown", "csv", "both", "none"],
-            width=120,
+            values=list(EXPORT_FORMAT_LABELS.values()),
+            width=136,
             height=30,
         ).grid(row=2, column=1, padx=4, pady=6, sticky="w")
 
@@ -217,21 +242,21 @@ class SettingsView(ctk.CTkFrame):
         self.rules_list_frame.grid(row=2, column=0, sticky="ew", padx=16, pady=(0, 14))
         self.rules_list_frame.grid_columnconfigure(1, weight=1)
 
-        # ---- 卡片 4：运行环境（.env 状态）----
+        # ---- 卡片 4：运行环境（.env 状态，统一使用通用 AI API 表述）----
         env_card = build_surface_card(scroll)
         env_card.grid(row=3, column=0, sticky="ew")
         env_card.grid_columnconfigure(1, weight=1)
 
         ctk.CTkLabel(
             env_card,
-            text="AI 与本地环境（来自 .env）",
+            text="AI API 与本地环境（来自 .env）",
             font=ctk.CTkFont(size=14, weight="bold"),
             text_color=theme.COLOR_TEXT,
         ).grid(row=0, column=0, columnspan=2, padx=16, pady=(14, 10), sticky="w")
 
         rows = [
-            ("离线 Mock 模式", "开启（零外部依赖）" if self.config.mock_mode else "关闭（允许调用 AI）"),
-            ("DeepSeek 地址", self.config.ai_base_url),
+            ("离线 Mock 模式", "开启（零外部依赖）" if self.config.mock_mode else "关闭（允许调用 AI API）"),
+            ("AI API 地址", self.config.ai_base_url),
             ("模型名称", self.config.ai_model),
             ("API Key 状态", "已配置" if self.config.has_valid_ai_key else "未配置（自动降级本地规则）"),
             ("本地数据库", str(self.config.db_path)),
@@ -246,7 +271,7 @@ class SettingsView(ctk.CTkFrame):
             ).grid(row=idx, column=1, padx=16, pady=4, sticky="w")
         ctk.CTkLabel(
             env_card,
-            text="提示：修改根目录 .env 并重启软件即可切换 API。AI 模式仅上传文件名元信息，不读取文件内容。",
+            text="提示：修改根目录 .env 并重启软件即可切换任意 OpenAI 兼容 AI API。仅上传文件名元信息，不读取文件内容。",
             font=ctk.CTkFont(size=11),
             text_color=theme.COLOR_TEXT_MUTED,
         ).grid(row=len(rows) + 1, column=0, columnspan=2, padx=16, pady=(6, 14), sticky="w")
@@ -254,15 +279,21 @@ class SettingsView(ctk.CTkFrame):
         self.refresh_rules_ui()
 
     def sync_appearance_var(self, mode: str) -> None:
-        self.pref_appearance_var.set(mode)
+        self.pref_appearance_var.set(APPEARANCE_LABELS.get(mode, "跟随系统"))
 
     def _save_general_settings(self) -> None:
         settings = self.app_state.user_settings
-        settings.appearance_mode = self.pref_appearance_var.get()  # type: ignore[assignment]
-        settings.default_organize_mode = self.pref_mode_var.get()  # type: ignore[assignment]
+        settings.appearance_mode = APPEARANCE_LABEL_TO_MODE.get(  # type: ignore[assignment]
+            self.pref_appearance_var.get(), "System"
+        )
+        settings.default_organize_mode = ORGANIZE_LABEL_TO_MODE.get(  # type: ignore[assignment]
+            self.pref_mode_var.get(), "type"
+        )
         settings.include_subdirs = bool(self.pref_subdirs_var.get())
         settings.detect_duplicates = bool(self.pref_dup_var.get())
-        settings.auto_export_format = self.pref_export_var.get()  # type: ignore[assignment]
+        settings.auto_export_format = EXPORT_LABEL_TO_FORMAT.get(  # type: ignore[assignment]
+            self.pref_export_var.get(), "markdown"
+        )
         settings.save(self.config.settings_path)
         self._on_settings_changed()
         messagebox.showinfo("已保存", "常规设置已保存到本地。")
@@ -273,11 +304,11 @@ class SettingsView(ctk.CTkFrame):
         fresh = UserSettings()
         fresh.save(self.config.settings_path)
         self.app_state.user_settings = fresh
-        self.pref_appearance_var.set(fresh.appearance_mode)
-        self.pref_mode_var.set(fresh.default_organize_mode)
+        self.pref_appearance_var.set(APPEARANCE_LABELS.get(fresh.appearance_mode, "跟随系统"))
+        self.pref_mode_var.set(ORGANIZE_MODE_LABELS.get(fresh.default_organize_mode, "按类型归档"))
         self.pref_subdirs_var.set(fresh.include_subdirs)
         self.pref_dup_var.set(fresh.detect_duplicates)
-        self.pref_export_var.set(fresh.auto_export_format)
+        self.pref_export_var.set(EXPORT_FORMAT_LABELS.get(fresh.auto_export_format, "Markdown"))
         self._on_settings_changed()
         self.refresh_rules_ui()
         messagebox.showinfo("已恢复", "已恢复为默认设置。")
@@ -301,24 +332,37 @@ class SettingsView(ctk.CTkFrame):
     def _add_or_update_custom_rule(self) -> None:
         cat_name = self.custom_cat_entry.get().strip()
         raw_exts = self.custom_ext_entry.get().strip()
-        if not cat_name:
-            messagebox.showwarning("提示", "请输入分类名称（例如：发票、论文、设计稿）。")
-            return
         exts = parse_extensions(raw_exts)
         if not exts:
             messagebox.showwarning("提示", "请输入至少一个有效扩展名（例如：pdf docx 或 .jpg）。")
             return
 
         settings = self.app_state.user_settings
-        if settings.active_profile != "custom":
-            settings.custom_categories = clone_profile_categories(settings.active_profile)
-            settings.active_profile = "custom"
+        target_map = (
+            dict(settings.custom_categories)
+            if settings.active_profile == "custom"
+            else clone_profile_categories(settings.active_profile)
+        )
 
-        settings.custom_categories[cat_name] = exts
+        try:
+            migrated = upsert_custom_category(target_map, cat_name, exts)
+        except ValueError as exc:
+            messagebox.showerror("分类名称无效", str(exc))
+            return
+
+        settings.custom_categories = target_map
+        settings.active_profile = "custom"
         settings.save(self.config.settings_path)
         self.custom_cat_entry.delete(0, "end")
         self.custom_ext_entry.delete(0, "end")
         self.refresh_rules_ui()
+
+        if migrated:
+            detail = "、".join(f"{ext}（原属「{old}」）" for ext, old in migrated)
+            messagebox.showinfo(
+                "规则已更新（已自动去重）",
+                f"已将以下扩展名迁移到「{cat_name}」以确保新规则生效：\n{detail}",
+            )
 
     def _load_rule_into_editor(self, cat_name: str, exts: tuple[str, ...]) -> None:
         self.custom_cat_entry.delete(0, "end")

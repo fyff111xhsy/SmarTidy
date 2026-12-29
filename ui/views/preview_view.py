@@ -1,26 +1,29 @@
-"""页面 2：预览方案与安全执行视图。"""
+"""页面 2：预览方案与安全执行视图（支持列表/目录分组切换、局部无闪烁勾选与理由展示）。"""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from tkinter import filedialog
+from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
 from core.models import PlanItem
 from ui import theme
 from ui.components.widgets import (
+    ORGANIZE_LABEL_TO_MODE,
+    ORGANIZE_MODE_LABELS,
     build_page_header,
     build_surface_card,
     format_size,
     make_badge,
+    open_in_file_manager,
 )
 from ui.state import AppState, reassign_plan_to_existing_dir
 
 
 class PreviewView(ctk.CTkFrame):
-    """预览卡片列表、筛选搜索、审批与执行页。"""
+    """预览卡片列表、目录分组视图、筛选搜索、审批与执行页。"""
 
     def __init__(
         self,
@@ -29,17 +32,20 @@ class PreviewView(ctk.CTkFrame):
         *,
         on_generate_plan: Callable[[str, str, bool, bool], None],
         on_execute_plan: Callable[[], None],
+        initial_target_dir: str = "",
     ) -> None:
         super().__init__(parent, fg_color="transparent")
         self.app_state = state
         self._on_generate_plan = on_generate_plan
         self._on_execute_plan = on_execute_plan
+        # 保存已渲染单行的控件引用，用于单条勾选时的局部无闪烁更新（B4）
+        self._row_refs: dict[int, tuple[ctk.CTkFrame, ctk.CTkLabel, ctk.BooleanVar]] = {}
 
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(6, weight=1)
-        self._build_ui()
+        self._build_ui(initial_target_dir)
 
-    def _build_ui(self) -> None:
+    def _build_ui(self, initial_target_dir: str) -> None:
         build_page_header(self, "预览方案与安全执行").grid(row=0, column=0, sticky="ew", pady=(0, 12))
 
         cfg_card = build_surface_card(self)
@@ -60,10 +66,13 @@ class PreviewView(ctk.CTkFrame):
             placeholder_text="留空则原地整理；也可指定外部目录或现有“图书馆”目录...",
         )
         self.target_dir_entry.grid(row=0, column=1, padx=4, pady=(12, 6), sticky="ew")
+        if initial_target_dir:
+            self.target_dir_entry.insert(0, initial_target_dir)
+
         ctk.CTkButton(
             cfg_card,
             text="选择目标",
-            width=84,
+            width=80,
             height=34,
             corner_radius=theme.RADIUS_BTN,
             fg_color=theme.COLOR_SURFACE_MUTED,
@@ -73,28 +82,46 @@ class PreviewView(ctk.CTkFrame):
         ).grid(row=0, column=2, padx=(6, 4), pady=(12, 6))
         ctk.CTkButton(
             cfg_card,
+            text="打开目标",
+            width=76,
+            height=34,
+            corner_radius=theme.RADIUS_BTN,
+            fg_color="transparent",
+            hover_color=theme.COLOR_SURFACE_MUTED,
+            text_color=theme.COLOR_TEXT_SECONDARY,
+            border_width=1,
+            border_color=theme.COLOR_BORDER,
+            command=self._open_target_dir,
+        ).grid(row=0, column=3, padx=(0, 4), pady=(12, 6))
+        ctk.CTkButton(
+            cfg_card,
             text="清空",
-            width=54,
+            width=50,
             height=34,
             corner_radius=theme.RADIUS_BTN,
             fg_color="transparent",
             hover_color=theme.COLOR_SURFACE_MUTED,
             text_color=theme.COLOR_TEXT_SECONDARY,
             command=lambda: self.target_dir_entry.delete(0, "end"),
-        ).grid(row=0, column=3, padx=(0, 12), pady=(12, 6))
+        ).grid(row=0, column=4, padx=(0, 12), pady=(12, 6))
 
         opt_row = ctk.CTkFrame(cfg_card, fg_color="transparent")
-        opt_row.grid(row=1, column=0, columnspan=4, sticky="ew", padx=14, pady=(4, 12))
+        opt_row.grid(row=1, column=0, columnspan=5, sticky="ew", padx=14, pady=(4, 12))
 
-        self.mode_var = ctk.StringVar(value=self.app_state.user_settings.default_organize_mode)
-        ctk.CTkOptionMenu(
+        default_mode_label = ORGANIZE_MODE_LABELS.get(
+            self.app_state.user_settings.default_organize_mode,
+            "按类型归档",
+        )
+        self.mode_var = ctk.StringVar(value=default_mode_label)
+        self.mode_menu = ctk.CTkOptionMenu(
             opt_row,
             variable=self.mode_var,
-            values=["type", "month", "hybrid"],
-            width=102,
+            values=list(ORGANIZE_MODE_LABELS.values()),
+            width=126,
             height=32,
             corner_radius=theme.RADIUS_BTN,
-        ).pack(side="left", padx=(0, 12))
+        )
+        self.mode_menu.pack(side="left", padx=(0, 12))
 
         self.library_mode_var = ctk.BooleanVar(value=False)
         ctk.CTkCheckBox(
@@ -104,6 +131,7 @@ class PreviewView(ctk.CTkFrame):
             font=ctk.CTkFont(size=12),
             checkbox_width=18,
             checkbox_height=18,
+            command=self._on_library_mode_toggled,
         ).pack(side="left", padx=(0, 14))
 
         self.use_ai_var = ctk.BooleanVar(value=False)
@@ -119,7 +147,7 @@ class PreviewView(ctk.CTkFrame):
         self.exec_btn = ctk.CTkButton(
             opt_row,
             text="安全执行整理",
-            width=120,
+            width=116,
             height=34,
             corner_radius=theme.RADIUS_BTN,
             fg_color=theme.COLOR_PRIMARY,
@@ -129,7 +157,7 @@ class PreviewView(ctk.CTkFrame):
         )
         self.exec_btn.pack(side="right")
 
-        ctk.CTkButton(
+        self.generate_btn = ctk.CTkButton(
             opt_row,
             text="生成预览方案",
             width=112,
@@ -139,12 +167,13 @@ class PreviewView(ctk.CTkFrame):
             hover_color=theme.COLOR_BORDER,
             text_color=theme.NAV_ACTIVE_FG,
             font=ctk.CTkFont(size=12, weight="bold"),
-            command=self._trigger_generate,
-        ).pack(side="right", padx=(0, 8))
+            command=self.trigger_generate,
+        )
+        self.generate_btn.pack(side="right", padx=(0, 8))
 
         self.notice_bar = ctk.CTkLabel(
             self,
-            text="提示：生成方案后可按状态筛选、搜索文件名，并逐条勾选控制是否执行。",
+            text="提示：生成方案后可按状态筛选、切换目录分组视图，并逐条勾选控制是否执行。",
             anchor="w",
             fg_color=theme.COLOR_SURFACE_MUTED,
             text_color=theme.COLOR_TEXT_SECONDARY,
@@ -197,23 +226,23 @@ class PreviewView(ctk.CTkFrame):
             command=lambda: self._set_new_dir_approval(True),
         ).pack(side="right", padx=4, pady=6)
 
-        # 搜索 + 状态筛选工具栏
+        # 搜索 + 状态筛选 + 视图模式切换工具栏
         filter_bar = ctk.CTkFrame(self, fg_color="transparent")
         filter_bar.grid(row=4, column=0, sticky="ew", pady=(0, 8))
-        filter_bar.grid_columnconfigure(5, weight=1)
+        filter_bar.grid_columnconfigure(4, weight=1)
 
         self.filter_buttons: dict[str, ctk.CTkButton] = {}
         filters = [
             ("all", "全部"),
-            ("move", "常规归档"),
+            ("move", "常规"),
             ("approval", "需请示"),
-            ("dup", "重复隔离"),
+            ("dup", "重复"),
         ]
         for col, (fkey, label) in enumerate(filters):
             btn = ctk.CTkButton(
                 filter_bar,
                 text=label,
-                width=74,
+                width=72,
                 height=30,
                 corner_radius=theme.RADIUS_BADGE,
                 font=ctk.CTkFont(size=12, weight="bold"),
@@ -234,15 +263,27 @@ class PreviewView(ctk.CTkFrame):
             height=30,
             corner_radius=theme.RADIUS_BADGE,
             border_color=theme.COLOR_BORDER,
-            placeholder_text="搜索文件名或分类...",
+            placeholder_text="搜索文件名、分类或原因...",
         )
-        search_entry.grid(row=0, column=5, padx=(8, 6), sticky="ew")
+        search_entry.grid(row=0, column=4, padx=(6, 6), sticky="ew")
         search_entry.bind("<KeyRelease>", lambda _e: self._reset_limit_and_render())
+
+        self.view_mode_switch = ctk.CTkSegmentedButton(
+            filter_bar,
+            values=["列表", "目录分组"],
+            command=self._on_view_mode_change,
+            height=30,
+            font=ctk.CTkFont(size=12),
+            selected_color=theme.COLOR_PRIMARY,
+            selected_hover_color=theme.COLOR_PRIMARY_HOVER,
+        )
+        self.view_mode_switch.set("列表")
+        self.view_mode_switch.grid(row=0, column=5, padx=(2, 6))
 
         ctk.CTkButton(
             filter_bar,
             text="全选",
-            width=52,
+            width=48,
             height=30,
             corner_radius=theme.RADIUS_BADGE,
             fg_color="transparent",
@@ -253,7 +294,7 @@ class PreviewView(ctk.CTkFrame):
         ctk.CTkButton(
             filter_bar,
             text="全不选",
-            width=56,
+            width=54,
             height=30,
             corner_radius=theme.RADIUS_BADGE,
             fg_color="transparent",
@@ -293,22 +334,61 @@ class PreviewView(ctk.CTkFrame):
         self.preview_scroll.grid_columnconfigure(0, weight=1)
         self.show_empty("尚未生成整理方案。请先完成扫描，再点击「生成预览方案」。")
 
+    def set_mode_value(self, mode_key: str) -> None:
+        """供设置页保存后同步归档方式下拉框的中文显示。"""
+        label = ORGANIZE_MODE_LABELS.get(mode_key, "按类型归档")
+        self.mode_var.set(label)
+
+    def _get_mode_key(self) -> str:
+        return ORGANIZE_LABEL_TO_MODE.get(self.mode_var.get(), "type")
+
+    def _on_library_mode_toggled(self) -> None:
+        is_lib = bool(self.library_mode_var.get())
+        self.mode_menu.configure(state="disabled" if is_lib else "normal")
+        if is_lib:
+            self.notice_bar.configure(text="已开启图书馆模式：将按现有目录结构归档，归档方式下拉框已暂停。")
+        else:
+            self.notice_bar.configure(text="已切换回常规模式：可按类型、年月或混合方式归档。")
+
+    def _on_view_mode_change(self, value: str) -> None:
+        self.app_state.preview_view_mode = "grouped" if value == "目录分组" else "list"
+        self.render_preview()
+
     def _choose_target_dir(self) -> None:
         chosen = filedialog.askdirectory(title="选择整理后存放位置（或现有图书馆目录）")
         if chosen:
             self.target_dir_entry.delete(0, "end")
             self.target_dir_entry.insert(0, chosen)
 
-    def _trigger_generate(self) -> None:
+    def _open_target_dir(self) -> None:
+        raw = self.target_dir_entry.get().strip()
+        target = Path(raw) if raw else (self.app_state.target_dir or self.app_state.selected_dir)
+        if target is None:
+            messagebox.showwarning("提示", "请先选择目标存放目录或先完成扫描。")
+            return
+        if not open_in_file_manager(target):
+            messagebox.showerror("无法打开", f"目录不存在或无法打开：{target}")
+
+    def trigger_generate(self) -> None:
         self._on_generate_plan(
             self.target_dir_entry.get().strip(),
-            self.mode_var.get(),
+            self._get_mode_key(),
             bool(self.library_mode_var.get()),
             bool(self.use_ai_var.get()),
         )
 
+    def set_generating(self, running: bool) -> None:
+        self.generate_btn.configure(
+            state="disabled" if running else "normal",
+            text="生成中..." if running else "生成预览方案",
+        )
+        self.exec_btn.configure(state="disabled" if running else "normal")
+        if running:
+            self.notice_bar.configure(text="正在后台分析目录并生成整理方案，请稍候...")
+
     def show_empty(self, message: str) -> None:
         self.approval_bar.grid_forget()
+        self._row_refs.clear()
         for w in self.preview_scroll.winfo_children():
             w.destroy()
         ctk.CTkLabel(
@@ -349,13 +429,21 @@ class PreviewView(ctk.CTkFrame):
         notice = "已批准新建缺失目录，执行时将自动创建。" if approved else "已设为跳过所有需新建目录的文件。"
         self.render_preview(notice)
 
-    def render_preview(self, notice: str | None = None) -> None:
-        if notice is not None:
-            self.app_state.last_notice = notice
-        if not self.app_state.last_scan:
-            return
+    def _badge_style_for_plan(self, plan: PlanItem) -> tuple[str, tuple[str, str], tuple[str, str]]:
+        if plan.requires_new_dir and not plan.user_approved:
+            return "需请示新建", theme.BADGE_WARN_BG, theme.BADGE_WARN_FG
+        if plan.requires_new_dir and plan.user_approved:
+            return "已批准新建", theme.BADGE_AI_BG, theme.BADGE_AI_FG
+        if plan.action == "quarantine_duplicate":
+            return "重复隔离", theme.BADGE_DUP_BG, theme.BADGE_DUP_FG
+        if plan.source == "ai":
+            return "AI 建议", theme.BADGE_AI_BG, theme.BADGE_AI_FG
+        if plan.source == "manual":
+            return f"改派 · {plan.category}", theme.BADGE_AI_BG, theme.BADGE_AI_FG
+        return plan.category, theme.BADGE_MATCH_BG, theme.BADGE_MATCH_FG
 
-        out_root = self.app_state.target_dir or self.app_state.last_scan.root_dir
+    def _update_summary_chrome(self) -> None:
+        """局部刷新顶部审批栏、提示计数与筛选按钮角标（不重建卡片列表）。"""
         pending_new_dirs = self.app_state.pending_new_dir_names()
         if pending_new_dirs:
             self.approval_label.configure(
@@ -375,6 +463,16 @@ class PreviewView(ctk.CTkFrame):
         for key, btn in self.filter_buttons.items():
             btn.configure(text=f"{labels[key]} {counts[key]}")
 
+    def render_preview(self, notice: str | None = None) -> None:
+        if notice is not None:
+            self.app_state.last_notice = notice
+        if not self.app_state.last_scan:
+            return
+
+        self._update_summary_chrome()
+        out_root = self.app_state.target_dir or self.app_state.last_scan.root_dir
+
+        self._row_refs.clear()
         for w in self.preview_scroll.winfo_children():
             w.destroy()
 
@@ -388,9 +486,15 @@ class PreviewView(ctk.CTkFrame):
             ).grid(row=0, column=0, padx=16, pady=48)
             return
 
+        if self.app_state.preview_view_mode == "grouped":
+            self._render_grouped_view(out_root)
+        else:
+            self._render_list_view(filtered, out_root)
+
+    def _render_list_view(self, filtered: list[PlanItem], out_root: Path) -> None:
         visible = filtered[: self.app_state.preview_limit]
         for idx, plan in enumerate(visible):
-            self._render_plan_row(idx, plan, out_root)
+            self._render_plan_row(self.preview_scroll, idx, plan, out_root)
 
         remaining = len(filtered) - len(visible)
         if remaining > 0:
@@ -405,14 +509,105 @@ class PreviewView(ctk.CTkFrame):
                 command=self._load_more,
             ).grid(row=len(visible), column=0, pady=12)
 
+    def _render_grouped_view(self, out_root: Path) -> None:
+        """按目标目录分组展示（借鉴 LlamaFS，一眼看清最终目录结构）。"""
+        groups = self.app_state.grouped_plans(self.search_var.get(), out_root=out_root)
+        grid_row = 0
+        for group_name, items in groups:
+            is_collapsed = group_name in self.app_state.collapsed_groups
+            total_bytes = sum(p.size_bytes for p in items)
+            has_pending = any(p.requires_new_dir and not p.user_approved for p in items)
+            all_selected = all(p.selected for p in items)
+
+            group_header = ctk.CTkFrame(
+                self.preview_scroll,
+                fg_color=theme.BADGE_WARN_BG if has_pending else theme.COLOR_SURFACE_MUTED,
+                corner_radius=theme.RADIUS_BTN,
+                border_width=1,
+                border_color=theme.BADGE_WARN_FG if has_pending else theme.COLOR_BORDER,
+            )
+            group_header.grid(row=grid_row, column=0, sticky="ew", padx=2, pady=(8, 2))
+            group_header.grid_columnconfigure(2, weight=1)
+
+            g_var = ctk.BooleanVar(value=all_selected)
+
+            def on_group_toggle(group_items: list[PlanItem] = items, gv: ctk.BooleanVar = g_var) -> None:
+                checked = gv.get()
+                for item in group_items:
+                    item.selected = checked
+                    if item.requires_new_dir:
+                        item.user_approved = checked
+                self.render_preview()
+
+            ctk.CTkCheckBox(
+                group_header,
+                text="",
+                width=22,
+                variable=g_var,
+                checkbox_width=17,
+                checkbox_height=17,
+                command=on_group_toggle,
+            ).grid(row=0, column=0, padx=(10, 4), pady=8)
+
+            arrow = "▶" if is_collapsed else "▼"
+
+            def on_fold(name: str = group_name) -> None:
+                if name in self.app_state.collapsed_groups:
+                    self.app_state.collapsed_groups.remove(name)
+                else:
+                    self.app_state.collapsed_groups.add(name)
+                self.render_preview()
+
+            ctk.CTkButton(
+                group_header,
+                text=arrow,
+                width=28,
+                height=24,
+                corner_radius=theme.RADIUS_BADGE,
+                fg_color="transparent",
+                hover_color=theme.COLOR_BORDER,
+                text_color=theme.COLOR_TEXT_SECONDARY,
+                command=on_fold,
+            ).grid(row=0, column=1, padx=(0, 4), pady=6)
+
+            ctk.CTkLabel(
+                group_header,
+                text=f"📁  {group_name}",
+                anchor="w",
+                font=ctk.CTkFont(size=13, weight="bold"),
+                text_color=theme.BADGE_WARN_FG if has_pending else theme.COLOR_TEXT,
+            ).grid(row=0, column=2, padx=4, pady=8, sticky="w")
+
+            selected_in_group = sum(1 for p in items if p.selected)
+            ctk.CTkLabel(
+                group_header,
+                text=f"{selected_in_group}/{len(items)} 项  ·  {format_size(total_bytes)}",
+                font=ctk.CTkFont(size=11),
+                text_color=theme.COLOR_TEXT_SECONDARY,
+            ).grid(row=0, column=3, padx=12, pady=8, sticky="e")
+
+            grid_row += 1
+            if not is_collapsed:
+                for item in items:
+                    self._render_plan_row(self.preview_scroll, grid_row, item, out_root, indent=20)
+                    grid_row += 1
+
     def _load_more(self) -> None:
         self.app_state.preview_limit += theme.PREVIEW_PAGE_SIZE
         self.render_preview()
 
-    def _render_plan_row(self, row_idx: int, plan: PlanItem, out_root: Path) -> None:
+    def _render_plan_row(
+        self,
+        parent: ctk.CTkBaseClass,
+        row_idx: int,
+        plan: PlanItem,
+        out_root: Path,
+        *,
+        indent: int = 2,
+    ) -> None:
         assert self.app_state.last_scan is not None
         row = ctk.CTkFrame(
-            self.preview_scroll,
+            parent,
             fg_color=theme.COLOR_BG,
             corner_radius=theme.RADIUS_BTN,
             border_width=1,
@@ -420,7 +615,7 @@ class PreviewView(ctk.CTkFrame):
                 theme.BADGE_WARN_FG if (plan.requires_new_dir and not plan.user_approved) else theme.COLOR_BORDER
             ),
         )
-        row.grid(row=row_idx, column=0, sticky="ew", padx=2, pady=3)
+        row.grid(row=row_idx, column=0, sticky="ew", padx=(indent, 2), pady=3)
         row.grid_columnconfigure(1, weight=1)
 
         var = ctk.BooleanVar(value=plan.selected)
@@ -430,7 +625,18 @@ class PreviewView(ctk.CTkFrame):
             p.selected = checked
             if p.requires_new_dir:
                 p.user_approved = checked
-            self.render_preview()
+            # B4: 局部更新当前卡片与顶部汇总，不重建整个滚动区，避免闪烁和跳回顶部
+            ref = self._row_refs.get(id(p))
+            if ref is not None:
+                row_frame, badge_lbl, _ = ref
+                b_text, b_bg, b_fg = self._badge_style_for_plan(p)
+                badge_lbl.configure(text=f" {b_text} ", fg_color=b_bg, text_color=b_fg)
+                row_frame.configure(
+                    border_color=(
+                        theme.BADGE_WARN_FG if (p.requires_new_dir and not p.user_approved) else theme.COLOR_BORDER
+                    )
+                )
+            self._update_summary_chrome()
 
         ctk.CTkCheckBox(
             row,
@@ -440,7 +646,7 @@ class PreviewView(ctk.CTkFrame):
             checkbox_width=18,
             checkbox_height=18,
             command=on_toggle,
-        ).grid(row=0, column=0, rowspan=2, padx=(10, 4), pady=10)
+        ).grid(row=0, column=0, rowspan=3, padx=(10, 4), pady=10)
 
         rel_src = plan.source_path.relative_to(self.app_state.last_scan.root_dir)
         try:
@@ -462,23 +668,23 @@ class PreviewView(ctk.CTkFrame):
             anchor="w",
             font=ctk.CTkFont(size=11),
             text_color=theme.COLOR_TEXT_SECONDARY,
-        ).grid(row=1, column=1, padx=4, pady=(0, 8), sticky="w")
+        ).grid(row=1, column=1, padx=4, pady=(1, 0), sticky="w")
 
-        if plan.requires_new_dir and not plan.user_approved:
-            badge_text, bg, fg = "需请示新建", theme.BADGE_WARN_BG, theme.BADGE_WARN_FG
-        elif plan.requires_new_dir and plan.user_approved:
-            badge_text, bg, fg = "已批准新建", theme.BADGE_AI_BG, theme.BADGE_AI_FG
-        elif plan.action == "quarantine_duplicate":
-            badge_text, bg, fg = "重复隔离", theme.BADGE_DUP_BG, theme.BADGE_DUP_FG
-        elif plan.source == "ai":
-            badge_text, bg, fg = "AI 建议", theme.BADGE_AI_BG, theme.BADGE_AI_FG
-        elif plan.source == "manual":
-            badge_text, bg, fg = f"改派 · {plan.category}", theme.BADGE_AI_BG, theme.BADGE_AI_FG
+        # U1: 展示分类理由（提升 Agent 可解释性）
+        if plan.reason:
+            ctk.CTkLabel(
+                row,
+                text=f"依据：{plan.reason}",
+                anchor="w",
+                font=ctk.CTkFont(size=11),
+                text_color=theme.COLOR_TEXT_MUTED,
+            ).grid(row=2, column=1, padx=4, pady=(0, 7), sticky="w")
         else:
-            badge_text, bg, fg = plan.category, theme.BADGE_MATCH_BG, theme.BADGE_MATCH_FG
+            ctk.CTkFrame(row, height=6, fg_color="transparent").grid(row=2, column=1)
 
+        badge_text, bg, fg = self._badge_style_for_plan(plan)
         right_box = ctk.CTkFrame(row, fg_color="transparent")
-        right_box.grid(row=0, column=2, rowspan=2, padx=12, pady=10, sticky="e")
+        right_box.grid(row=0, column=2, rowspan=3, padx=12, pady=10, sticky="e")
 
         library_dirs = self.app_state.allowed_library_dir_names()
         if self.app_state.library_profile is not None and plan.requires_new_dir and library_dirs:
@@ -507,13 +713,16 @@ class PreviewView(ctk.CTkFrame):
                 command=on_reassign,
             ).pack(side="left", padx=(0, 8))
 
-        make_badge(right_box, badge_text, bg, fg).pack(side="left")
+        badge_lbl = make_badge(right_box, badge_text, bg, fg)
+        badge_lbl.pack(side="left")
+        self._row_refs[id(plan)] = (row, badge_lbl, var)
 
     def set_executing(self, running: bool, total: int = 0) -> None:
         self.exec_btn.configure(
             state="disabled" if running else "normal",
             text="执行中..." if running else "安全执行整理",
         )
+        self.generate_btn.configure(state="disabled" if running else "normal")
         if running:
             self.progress_bar.set(0)
             self.progress_label.configure(text=f"正在执行整理：0 / {total}")
