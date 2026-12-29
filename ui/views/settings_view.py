@@ -31,7 +31,7 @@ class SettingsView(ctk.CTkFrame):
         on_settings_changed: Callable[[], None],
     ) -> None:
         super().__init__(parent, fg_color="transparent")
-        self.state = state
+        self.app_state = state
         self.config = config
         self._on_settings_changed = on_settings_changed
 
@@ -60,7 +60,7 @@ class SettingsView(ctk.CTkFrame):
             pref_card, text="常规设置", font=ctk.CTkFont(size=14, weight="bold"), text_color=theme.COLOR_TEXT
         ).grid(row=0, column=0, columnspan=4, padx=16, pady=(14, 10), sticky="w")
 
-        settings = self.state.user_settings
+        settings = self.app_state.user_settings
         self.pref_appearance_var = ctk.StringVar(value=settings.appearance_mode)
         self.pref_mode_var = ctk.StringVar(value=settings.default_organize_mode)
         self.pref_subdirs_var = ctk.BooleanVar(value=settings.include_subdirs)
@@ -257,7 +257,7 @@ class SettingsView(ctk.CTkFrame):
         self.pref_appearance_var.set(mode)
 
     def _save_general_settings(self) -> None:
-        settings = self.state.user_settings
+        settings = self.app_state.user_settings
         settings.appearance_mode = self.pref_appearance_var.get()  # type: ignore[assignment]
         settings.default_organize_mode = self.pref_mode_var.get()  # type: ignore[assignment]
         settings.include_subdirs = bool(self.pref_subdirs_var.get())
@@ -272,7 +272,7 @@ class SettingsView(ctk.CTkFrame):
             return
         fresh = UserSettings()
         fresh.save(self.config.settings_path)
-        self.state.user_settings = fresh
+        self.app_state.user_settings = fresh
         self.pref_appearance_var.set(fresh.appearance_mode)
         self.pref_mode_var.set(fresh.default_organize_mode)
         self.pref_subdirs_var.set(fresh.include_subdirs)
@@ -283,18 +283,18 @@ class SettingsView(ctk.CTkFrame):
         messagebox.showinfo("已恢复", "已恢复为默认设置。")
 
     def _select_rule_profile(self, profile_key: str) -> None:
-        self.state.user_settings.active_profile = profile_key  # type: ignore[assignment]
-        self.state.user_settings.save(self.config.settings_path)
+        self.app_state.user_settings.active_profile = profile_key  # type: ignore[assignment]
+        self.app_state.user_settings.save(self.config.settings_path)
         self.refresh_rules_ui()
 
     def _copy_profile_to_custom(self) -> None:
-        base_key = self.state.user_settings.active_profile
+        base_key = self.app_state.user_settings.active_profile
         if base_key == "custom":
             messagebox.showinfo("提示", "当前已在自定义规则模式，可直接编辑下方规则。")
             return
-        self.state.user_settings.custom_categories = clone_profile_categories(base_key)
-        self.state.user_settings.active_profile = "custom"
-        self.state.user_settings.save(self.config.settings_path)
+        self.app_state.user_settings.custom_categories = clone_profile_categories(base_key)
+        self.app_state.user_settings.active_profile = "custom"
+        self.app_state.user_settings.save(self.config.settings_path)
         self.refresh_rules_ui()
         messagebox.showinfo("已复制", f"已将「{RULE_PROFILES[base_key]['label']}」复制到自定义区，你可以自由增删修改。")
 
@@ -309,7 +309,7 @@ class SettingsView(ctk.CTkFrame):
             messagebox.showwarning("提示", "请输入至少一个有效扩展名（例如：pdf docx 或 .jpg）。")
             return
 
-        settings = self.state.user_settings
+        settings = self.app_state.user_settings
         if settings.active_profile != "custom":
             settings.custom_categories = clone_profile_categories(settings.active_profile)
             settings.active_profile = "custom"
@@ -327,7 +327,7 @@ class SettingsView(ctk.CTkFrame):
         self.custom_ext_entry.insert(0, " ".join(exts))
 
     def _delete_custom_rule(self, cat_name: str) -> None:
-        settings = self.state.user_settings
+        settings = self.app_state.user_settings
         if settings.active_profile != "custom":
             settings.custom_categories = clone_profile_categories(settings.active_profile)
             settings.active_profile = "custom"
@@ -336,7 +336,7 @@ class SettingsView(ctk.CTkFrame):
         self.refresh_rules_ui()
 
     def refresh_rules_ui(self) -> None:
-        active_key = self.state.user_settings.active_profile
+        active_key = self.app_state.user_settings.active_profile
         for key, btn in self.profile_buttons.items():
             if key == active_key:
                 btn.configure(
@@ -355,7 +355,7 @@ class SettingsView(ctk.CTkFrame):
         for w in self.rules_list_frame.winfo_children():
             w.destroy()
 
-        active_categories = self.state.user_settings.get_active_categories()
+        active_categories = self.app_state.user_settings.get_active_categories()
         for row_idx, (cat, exts) in enumerate(active_categories.items()):
             make_badge(self.rules_list_frame, cat, theme.BADGE_NEUTRAL_BG, theme.BADGE_NEUTRAL_FG).grid(
                 row=row_idx, column=0, padx=(0, 8), pady=4, sticky="w"

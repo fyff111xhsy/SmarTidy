@@ -40,12 +40,12 @@ class MainWindow(ctk.CTk):
         super().__init__()
         self.config = config
         self.db = db
-        self.state = AppState(user_settings=UserSettings.load(config.settings_path))
+        self.app_state = AppState(user_settings=UserSettings.load(config.settings_path))
 
         self.title("SmartTidy · 智能文件整理助手")
         self.geometry("1100x720")
         self.minsize(900, 580)
-        ctk.set_appearance_mode(self.state.user_settings.appearance_mode)
+        ctk.set_appearance_mode(self.app_state.user_settings.appearance_mode)
         ctk.set_default_color_theme("blue")
         self.configure(fg_color=theme.COLOR_BG)
 
@@ -123,7 +123,7 @@ class MainWindow(ctk.CTk):
             progress_color=theme.COLOR_PRIMARY,
             command=self._toggle_appearance,
         )
-        if self.state.user_settings.appearance_mode == "Dark":
+        if self.app_state.user_settings.appearance_mode == "Dark":
             self.theme_switch.select()
         self.theme_switch.pack(anchor="w")
 
@@ -139,7 +139,7 @@ class MainWindow(ctk.CTk):
         )
         self.preview_view = PreviewView(
             self.content,
-            self.state,
+            self.app_state,
             on_generate_plan=self._generate_plan,
             on_execute_plan=self._execute_current_plan,
         )
@@ -149,7 +149,7 @@ class MainWindow(ctk.CTk):
         )
         self.settings_view = SettingsView(
             self.content,
-            self.state,
+            self.app_state,
             self.config,
             on_settings_changed=self._sync_after_settings_saved,
         )
@@ -162,13 +162,13 @@ class MainWindow(ctk.CTk):
 
     def _toggle_appearance(self) -> None:
         mode = "Dark" if self.theme_switch.get() else "Light"
-        self.state.user_settings.appearance_mode = mode  # type: ignore[assignment]
+        self.app_state.user_settings.appearance_mode = mode  # type: ignore[assignment]
         ctk.set_appearance_mode(mode)
-        self.state.user_settings.save(self.config.settings_path)
+        self.app_state.user_settings.save(self.config.settings_path)
         self.settings_view.sync_appearance_var(mode)
 
     def _sync_after_settings_saved(self) -> None:
-        settings = self.state.user_settings
+        settings = self.app_state.user_settings
         ctk.set_appearance_mode(settings.appearance_mode)
         if settings.appearance_mode == "Dark":
             self.theme_switch.select()
@@ -177,7 +177,7 @@ class MainWindow(ctk.CTk):
         self.preview_view.mode_var.set(settings.default_organize_mode)
 
     def _show_page(self, key: str) -> None:
-        self.state.active_page = key
+        self.app_state.active_page = key
         for name, btn in self.nav_buttons.items():
             if name == key:
                 btn.configure(fg_color=theme.NAV_ACTIVE_BG, text_color=theme.NAV_ACTIVE_FG)
@@ -194,8 +194,8 @@ class MainWindow(ctk.CTk):
     # ---------- 后台扫描调度 ----------
     def _start_scan(self, target: Path) -> None:
         self.scan_view.set_scanning(target)
-        include_subdirs = self.state.user_settings.include_subdirs
-        detect_duplicates = self.state.user_settings.detect_duplicates
+        include_subdirs = self.app_state.user_settings.include_subdirs
+        detect_duplicates = self.app_state.user_settings.detect_duplicates
 
         def worker() -> None:
             try:
@@ -214,8 +214,8 @@ class MainWindow(ctk.CTk):
     def _on_scan_done(self, result: ScanResult) -> None:
         if not self.winfo_exists():
             return
-        self.state.selected_dir = result.root_dir
-        self.state.last_scan = result
+        self.app_state.selected_dir = result.root_dir
+        self.app_state.last_scan = result
         self.scan_view.show_scan_result(result)
 
     def _on_scan_error(self, message: str) -> None:
@@ -225,20 +225,20 @@ class MainWindow(ctk.CTk):
 
     # ---------- 方案生成与执行调度 ----------
     def _generate_plan(self, raw_target: str, mode: str, library_mode: bool, use_ai: bool) -> None:
-        if not self.state.last_scan:
+        if not self.app_state.last_scan:
             messagebox.showwarning("提示", "请先在「扫描与体检」页完成目录扫描。")
             return
 
         target_path = Path(raw_target) if raw_target else None
         try:
-            resolved_target = validate_target_directory(self.state.last_scan.root_dir, target_path)
+            resolved_target = validate_target_directory(self.app_state.last_scan.root_dir, target_path)
         except ValueError as exc:
             messagebox.showerror("目标目录无效", str(exc))
             return
 
-        active_categories = self.state.user_settings.get_active_categories()
-        profile_label = RULE_PROFILES[self.state.user_settings.active_profile]["label"]
-        self.state.target_dir = resolved_target
+        active_categories = self.app_state.user_settings.get_active_categories()
+        profile_label = RULE_PROFILES[self.app_state.user_settings.active_profile]["label"]
+        self.app_state.target_dir = resolved_target
 
         if library_mode:
             if not raw_target:
@@ -249,14 +249,14 @@ class MainWindow(ctk.CTk):
             except OSError as exc:
                 messagebox.showerror("无法读取图书馆目录", str(exc))
                 return
-            self.state.library_profile = profile
-            plans = generate_library_plan(self.state.last_scan, profile, categories=active_categories)
+            self.app_state.library_profile = profile
+            plans = generate_library_plan(self.app_state.last_scan, profile, categories=active_categories)
             cat_names = "、".join(c.name for c in profile.categories) or "空目录"
             notice = f"图书馆模式（画像：{profile_label}）· 已识别：{cat_names}"
         else:
-            self.state.library_profile = None
+            self.app_state.library_profile = None
             plans = generate_rule_plan(
-                self.state.last_scan,
+                self.app_state.last_scan,
                 mode=mode,  # type: ignore[arg-type]
                 categories=active_categories,
                 target_root=resolved_target,
@@ -264,7 +264,7 @@ class MainWindow(ctk.CTk):
             notice = f"已按「{profile_label}」/ {mode} 规则生成方案"
 
         if use_ai:
-            allowed_dirs = self.state.allowed_library_dir_names() if library_mode else None
+            allowed_dirs = self.app_state.allowed_library_dir_names() if library_mode else None
             ai_res = enhance_plan_with_ai(
                 plans,
                 self.config,
@@ -274,17 +274,17 @@ class MainWindow(ctk.CTk):
             plans = ai_res.plans
             notice = f"{notice} · {ai_res.notice}"
 
-        self.state.current_plans = plans
-        self.state.preview_filter = "all"
-        self.state.preview_limit = theme.PREVIEW_PAGE_SIZE
+        self.app_state.current_plans = plans
+        self.app_state.preview_filter = "all"
+        self.app_state.preview_limit = theme.PREVIEW_PAGE_SIZE
         self.preview_view.set_filter("all")
         self.preview_view.render_preview(notice)
 
     def _execute_current_plan(self) -> None:
-        if not self.state.selected_dir or not self.state.current_plans:
+        if not self.app_state.selected_dir or not self.app_state.current_plans:
             messagebox.showwarning("提示", "请先生成预览方案。")
             return
-        selected_count = sum(1 for p in self.state.current_plans if p.selected)
+        selected_count = sum(1 for p in self.app_state.current_plans if p.selected)
         if selected_count == 0:
             messagebox.showinfo("提示", "当前没有已勾选待执行的文件（如需新建目录请先点击「批准新建缺失目录」）。")
             return
@@ -292,9 +292,9 @@ class MainWindow(ctk.CTk):
             return
 
         self.preview_view.set_executing(True, total=selected_count)
-        root_dir = self.state.selected_dir
-        plans_snapshot = list(self.state.current_plans)
-        export_fmt = self.state.user_settings.auto_export_format
+        root_dir = self.app_state.selected_dir
+        plans_snapshot = list(self.app_state.current_plans)
+        export_fmt = self.app_state.user_settings.auto_export_format
 
         def on_progress(current: int, total: int, message: str) -> None:
             self.after(
@@ -327,8 +327,8 @@ class MainWindow(ctk.CTk):
         if not self.winfo_exists():
             return
         self.preview_view.set_executing(False)
-        self.state.last_report = report
-        self.state.current_plans = []
+        self.app_state.last_report = report
+        self.app_state.current_plans = []
         self.preview_view.show_empty("本次整理已完成！可前往「历史与撤销」查看记录或一键回滚。")
         messagebox.showinfo(
             "执行完成",

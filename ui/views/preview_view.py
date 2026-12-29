@@ -31,7 +31,7 @@ class PreviewView(ctk.CTkFrame):
         on_execute_plan: Callable[[], None],
     ) -> None:
         super().__init__(parent, fg_color="transparent")
-        self.state = state
+        self.app_state = state
         self._on_generate_plan = on_generate_plan
         self._on_execute_plan = on_execute_plan
 
@@ -86,7 +86,7 @@ class PreviewView(ctk.CTkFrame):
         opt_row = ctk.CTkFrame(cfg_card, fg_color="transparent")
         opt_row.grid(row=1, column=0, columnspan=4, sticky="ew", padx=14, pady=(4, 12))
 
-        self.mode_var = ctk.StringVar(value=self.state.user_settings.default_organize_mode)
+        self.mode_var = ctk.StringVar(value=self.app_state.user_settings.default_organize_mode)
         ctk.CTkOptionMenu(
             opt_row,
             variable=self.mode_var,
@@ -319,8 +319,8 @@ class PreviewView(ctk.CTkFrame):
         ).grid(row=0, column=0, padx=16, pady=48)
 
     def set_filter(self, key: str) -> None:
-        self.state.preview_filter = key
-        self.state.preview_limit = theme.PREVIEW_PAGE_SIZE
+        self.app_state.preview_filter = key
+        self.app_state.preview_limit = theme.PREVIEW_PAGE_SIZE
         for name, btn in self.filter_buttons.items():
             if name == key:
                 btn.configure(fg_color=theme.NAV_ACTIVE_BG, text_color=theme.NAV_ACTIVE_FG)
@@ -329,20 +329,20 @@ class PreviewView(ctk.CTkFrame):
         self.render_preview()
 
     def _reset_limit_and_render(self) -> None:
-        self.state.preview_limit = theme.PREVIEW_PAGE_SIZE
+        self.app_state.preview_limit = theme.PREVIEW_PAGE_SIZE
         self.render_preview()
 
     def _toggle_filtered_selection(self, selected: bool) -> None:
-        for p in self.state.filtered_plans(self.search_var.get()):
+        for p in self.app_state.filtered_plans(self.search_var.get()):
             p.selected = selected
             if p.requires_new_dir:
                 p.user_approved = selected
         self.render_preview()
 
     def _set_new_dir_approval(self, approved: bool) -> None:
-        if not self.state.current_plans or not self.state.last_scan:
+        if not self.app_state.current_plans or not self.app_state.last_scan:
             return
-        for p in self.state.current_plans:
+        for p in self.app_state.current_plans:
             if p.requires_new_dir:
                 p.user_approved = approved
                 p.selected = approved
@@ -351,12 +351,12 @@ class PreviewView(ctk.CTkFrame):
 
     def render_preview(self, notice: str | None = None) -> None:
         if notice is not None:
-            self.state.last_notice = notice
-        if not self.state.last_scan:
+            self.app_state.last_notice = notice
+        if not self.app_state.last_scan:
             return
 
-        out_root = self.state.target_dir or self.state.last_scan.root_dir
-        pending_new_dirs = self.state.pending_new_dir_names()
+        out_root = self.app_state.target_dir or self.app_state.last_scan.root_dir
+        pending_new_dirs = self.app_state.pending_new_dir_names()
         if pending_new_dirs:
             self.approval_label.configure(
                 text=f"待请示：图书馆缺少目录「{'、'.join(pending_new_dirs)}」（默认跳过）"
@@ -365,12 +365,12 @@ class PreviewView(ctk.CTkFrame):
         else:
             self.approval_bar.grid_forget()
 
-        selected_count = sum(1 for p in self.state.current_plans if p.selected)
+        selected_count = sum(1 for p in self.app_state.current_plans if p.selected)
         self.notice_bar.configure(
-            text=f"{self.state.last_notice}  ·  共 {len(self.state.current_plans)} 项，已勾选 {selected_count} 项"
+            text=f"{self.app_state.last_notice}  ·  共 {len(self.app_state.current_plans)} 项，已勾选 {selected_count} 项"
         )
 
-        counts = self.state.filter_counts()
+        counts = self.app_state.filter_counts()
         labels = {"all": "全部", "move": "常规", "approval": "需请示", "dup": "重复"}
         for key, btn in self.filter_buttons.items():
             btn.configure(text=f"{labels[key]} {counts[key]}")
@@ -378,7 +378,7 @@ class PreviewView(ctk.CTkFrame):
         for w in self.preview_scroll.winfo_children():
             w.destroy()
 
-        filtered = self.state.filtered_plans(self.search_var.get())
+        filtered = self.app_state.filtered_plans(self.search_var.get())
         if not filtered:
             ctk.CTkLabel(
                 self.preview_scroll,
@@ -388,7 +388,7 @@ class PreviewView(ctk.CTkFrame):
             ).grid(row=0, column=0, padx=16, pady=48)
             return
 
-        visible = filtered[: self.state.preview_limit]
+        visible = filtered[: self.app_state.preview_limit]
         for idx, plan in enumerate(visible):
             self._render_plan_row(idx, plan, out_root)
 
@@ -406,11 +406,11 @@ class PreviewView(ctk.CTkFrame):
             ).grid(row=len(visible), column=0, pady=12)
 
     def _load_more(self) -> None:
-        self.state.preview_limit += theme.PREVIEW_PAGE_SIZE
+        self.app_state.preview_limit += theme.PREVIEW_PAGE_SIZE
         self.render_preview()
 
     def _render_plan_row(self, row_idx: int, plan: PlanItem, out_root: Path) -> None:
-        assert self.state.last_scan is not None
+        assert self.app_state.last_scan is not None
         row = ctk.CTkFrame(
             self.preview_scroll,
             fg_color=theme.COLOR_BG,
@@ -442,7 +442,7 @@ class PreviewView(ctk.CTkFrame):
             command=on_toggle,
         ).grid(row=0, column=0, rowspan=2, padx=(10, 4), pady=10)
 
-        rel_src = plan.source_path.relative_to(self.state.last_scan.root_dir)
+        rel_src = plan.source_path.relative_to(self.app_state.last_scan.root_dir)
         try:
             rel_dst = plan.target_path.relative_to(out_root)
         except ValueError:
@@ -480,11 +480,11 @@ class PreviewView(ctk.CTkFrame):
         right_box = ctk.CTkFrame(row, fg_color="transparent")
         right_box.grid(row=0, column=2, rowspan=2, padx=12, pady=10, sticky="e")
 
-        library_dirs = self.state.allowed_library_dir_names()
-        if self.state.library_profile is not None and plan.requires_new_dir and library_dirs:
+        library_dirs = self.app_state.allowed_library_dir_names()
+        if self.app_state.library_profile is not None and plan.requires_new_dir and library_dirs:
             placeholder = "改派到现有目录..."
             reassign_var = ctk.StringVar(value=placeholder)
-            lib_root = self.state.library_profile.root_dir
+            lib_root = self.app_state.library_profile.root_dir
 
             def on_reassign(
                 choice: str,

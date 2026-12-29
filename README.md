@@ -100,10 +100,6 @@ uv run pytest -v
 uv run ruff check .
 ```
 
-## 打包为 EXE（Windows）
+## 打包说明
 
-```powershell
-uv run pyinstaller --noconfirm --windowed --collect-data customtkinter --name SmartTidy app.py
-```
-
-打包产物位于 `dist/SmartTidy/SmartTidy.exe`。
+当前开发阶段推荐使用 `uv run python app.py` 直接运行调试；待全部功能实现定稿后再进行 Windows `.exe` 打包。
