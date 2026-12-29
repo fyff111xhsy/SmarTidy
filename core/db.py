@@ -131,3 +131,22 @@ class HistoryDB:
     def mark_batch_undone(self, batch_id: str) -> None:
         with self._lock, closing(self._connect()) as conn, conn:
             conn.execute("UPDATE batches SET is_undone = 1 WHERE batch_id = ?", (batch_id,))
+
+    def delete_batch(self, batch_id: str) -> bool:
+        """级联删除单个批次的数据库历史记录（绝不触碰磁盘上已归档的用户文件）。"""
+        with self._lock, closing(self._connect()) as conn, conn:
+            conn.execute("DELETE FROM operations WHERE batch_id = ?", (batch_id,))
+            cursor = conn.execute("DELETE FROM batches WHERE batch_id = ?", (batch_id,))
+            return cursor.rowcount > 0
+
+    def delete_undone_batches(self) -> list[str]:
+        """批量删除所有已撤销的历史记录，返回被删除的 batch_id 列表。"""
+        with self._lock, closing(self._connect()) as conn, conn:
+            rows = conn.execute("SELECT batch_id FROM batches WHERE is_undone = 1").fetchall()
+            batch_ids = [str(row["batch_id"]) for row in rows]
+            if not batch_ids:
+                return []
+            placeholders = ",".join("?" for _ in batch_ids)
+            conn.execute(f"DELETE FROM operations WHERE batch_id IN ({placeholders})", batch_ids)
+            conn.execute(f"DELETE FROM batches WHERE batch_id IN ({placeholders})", batch_ids)
+            return batch_ids

@@ -62,12 +62,13 @@ class PlanItem:
 
 @dataclass(slots=True)
 class LibraryCategoryProfile:
-    """图书馆中单个已有目录的扩展名画像（只读分析）。"""
+    """图书馆中单个已有目录的扩展名画像（只读分析，支持二级子目录）。"""
 
     name: str
     path: Path
     extension_counts: dict[str, int] = field(default_factory=dict)
     total_files: int = 0
+    subcategories: list[LibraryCategoryProfile] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -77,6 +78,7 @@ class LibraryProfile:
     root_dir: Path
     categories: list[LibraryCategoryProfile] = field(default_factory=list)
     files_by_size: dict[int, list[Path]] = field(default_factory=dict)
+    duplicate_dir: Path | None = None
 
 
 @dataclass(slots=True)

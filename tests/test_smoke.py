@@ -15,7 +15,11 @@ from core.scanner import scan_directory
 def test_classify_by_extension() -> None:
     assert classify_by_extension(".pdf") == "文档"
     assert classify_by_extension(".PNG") == "图片"
-    assert classify_by_extension(".py") == "代码与数据"
+    assert classify_by_extension(".py") == "代码"
+    assert classify_by_extension(".db") == "数据与配置"
+    assert classify_by_extension(".mp4") == "视频"
+    assert classify_by_extension(".mp3") == "音频"
+    assert classify_by_extension(".ttf") == "字体"
     assert classify_by_extension(".unknown") == "其他"
 
 

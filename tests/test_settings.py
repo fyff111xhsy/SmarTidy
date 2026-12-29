@@ -56,11 +56,11 @@ def test_persona_profiles_and_custom_rules_drive_planner(tmp_path: Path) -> None
 
     scan = scan_directory(work)
 
-    # 设计师画像会把 .psd 归入“设计工程源文件”
+    # 设计师画像会把 .psd 归入“平面与UI源文件”
     designer_settings = UserSettings(active_profile="designer")
     designer_plans = generate_rule_plan(scan, categories=designer_settings.get_active_categories())
     by_name = {p.source_path.name: p.category for p in designer_plans}
-    assert by_name["design.psd"] == "设计工程源文件"
+    assert by_name["design.psd"] == "平面与UI源文件"
 
     # 自定义规则会把 .ofd 归入“电子发票”
     custom_settings = UserSettings(

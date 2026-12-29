@@ -67,7 +67,7 @@ def test_library_mode_reuses_existing_dirs_and_protects_missing_dir(tmp_path: Pa
     assert by_name["new_hw.pdf"].requires_new_dir is False
     assert by_name["new_hw.pdf"].selected is True
 
-    # 图书馆没有音视频目录 -> 需请示，默认不勾选、不批准
+    # 图书馆没有音频目录 -> 需请示，默认不勾选、不批准
     assert by_name["lecture.mp3"].requires_new_dir is True
     assert by_name["lecture.mp3"].user_approved is False
     assert by_name["lecture.mp3"].selected is False
@@ -82,4 +82,5 @@ def test_library_mode_reuses_existing_dirs_and_protects_missing_dir(tmp_path: Pa
     assert (lib / "课程资料" / "new_hw.pdf").exists()
     assert existing_pdf.read_bytes() == b"existing-pdf-do-not-touch"
     assert new_mp3.exists()
+    assert not (lib / "音频").exists()
     assert not (lib / "音视频").exists()

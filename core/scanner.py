@@ -15,7 +15,7 @@ import os
 from collections import defaultdict
 from pathlib import Path
 
-from core.config import DEFAULT_EXCLUDED_DIRS
+from core.config import DEFAULT_EXCLUDED_DIRS, OS_JUNK_FILES
 from core.models import FileItem, ScanResult
 
 _HASH_CHUNK_SIZE = 1024 * 1024  # 1 MB
@@ -35,6 +35,7 @@ def scan_directory(
     *,
     include_subdirs: bool = True,
     detect_duplicates: bool = True,
+    include_dotfiles: bool = False,
     excluded_dirs: frozenset[str] = DEFAULT_EXCLUDED_DIRS,
 ) -> ScanResult:
     """扫描目标文件夹并返回结构化统计结果。"""
@@ -61,7 +62,9 @@ def scan_directory(
             dir_names[:] = []
 
         for fname in file_names:
-            if fname.startswith("."):
+            if fname.lower() in OS_JUNK_FILES:
+                continue
+            if not include_dotfiles and fname.startswith("."):
                 continue
             fpath = Path(current_root) / fname
             if fpath.is_symlink():

@@ -14,10 +14,44 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
+from core.config import DEFAULT_EXCLUDED_DIRS
 from core.db import HistoryDB
 from core.models import ExecutionReport, OperationRecord, PlanItem
+from core.rules import ALL_SUBCATEGORY_NAMES
 
 _MONTH_FOLDER_RE = re.compile(r"^\d{4}-\d{2}$")
+
+
+def _cleanup_empty_dirs_under_root(
+    seed_dirs: set[Path],
+    root_dir: Path,
+    excluded_dirs: frozenset[str] = DEFAULT_EXCLUDED_DIRS,
+) -> int:
+    """安全清理因本次移走文件而变空的源子目录（绝不删除源根、排除目录或无关空目录）。"""
+    resolved_root = root_dir.resolve()
+    candidates: set[Path] = set()
+
+    for seed in seed_dirs:
+        current = seed.resolve()
+        while current != resolved_root and current != current.parent:
+            try:
+                rel = current.relative_to(resolved_root)
+            except ValueError:
+                break
+            if any(part.startswith(".") or part in excluded_dirs for part in rel.parts):
+                break
+            candidates.add(current)
+            current = current.parent
+
+    removed = 0
+    for folder in sorted(candidates, key=lambda p: len(p.parts), reverse=True):
+        try:
+            if folder.exists() and folder.is_dir() and not any(folder.iterdir()):
+                folder.rmdir()
+                removed += 1
+        except OSError:
+            continue
+    return removed
 
 
 def resolve_conflict_path(target_path: Path) -> Path:
@@ -40,11 +74,14 @@ def execute_plan(
     plans: list[PlanItem],
     db: HistoryDB | None = None,
     on_progress: Callable[[int, int, str], None] | None = None,
+    *,
+    cleanup_empty_source_dirs: bool = False,
 ) -> ExecutionReport:
     """安全执行用户勾选的整理方案，并将结果写入日志数据库。"""
     selected = [p for p in plans if p.selected and p.action != "skip"]
     batch_id = uuid.uuid4().hex[:12]
     records: list[OperationRecord] = []
+    moved_source_dirs: set[Path] = set()
     success_count = 0
     skipped_count = 0
     failed_count = 0
@@ -83,7 +120,9 @@ def execute_plan(
         try:
             final_target = resolve_conflict_path(plan.target_path)
             final_target.parent.mkdir(parents=True, exist_ok=True)
+            source_parent = plan.source_path.parent
             shutil.move(str(plan.source_path), str(final_target))
+            moved_source_dirs.add(source_parent)
             success_count += 1
             records.append(
                 OperationRecord(
@@ -105,6 +144,9 @@ def execute_plan(
                     message=str(exc),
                 )
             )
+
+    if cleanup_empty_source_dirs and moved_source_dirs:
+        _cleanup_empty_dirs_under_root(moved_source_dirs, root_dir)
 
     report = ExecutionReport(
         batch_id=batch_id,
@@ -148,8 +190,8 @@ def undo_batch(batch_id: str, db: HistoryDB) -> dict[str, int]:
 
         parent_dir = moved_path.parent
         candidate_dirs.add(parent_dir)
-        # hybrid 模式下目标路径为 root / category / YYYY-MM / file，允许同步清理空的 category 父目录
-        if _MONTH_FOLDER_RE.match(parent_dir.name):
+        # hybrid / type_sub 模式下目标为两层结构，允许同步清理变空的父分类目录
+        if _MONTH_FOLDER_RE.match(parent_dir.name) or parent_dir.name in ALL_SUBCATEGORY_NAMES:
             candidate_dirs.add(parent_dir.parent)
         restored += 1
 

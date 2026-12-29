@@ -18,13 +18,69 @@ from dotenv import load_dotenv
 load_dotenv()
 
 DEFAULT_CATEGORIES: dict[str, tuple[str, ...]] = {
-    "文档": (".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".md", ".csv"),
-    "图片": (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".svg", ".ico"),
-    "音视频": (".mp3", ".wav", ".flac", ".m4a", ".mp4", ".mkv", ".avi", ".mov"),
-    "压缩包": (".zip", ".rar", ".7z", ".tar", ".gz"),
-    "安装包": (".exe", ".msi", ".dmg", ".apk", ".iso"),
-    "代码与数据": (".py", ".js", ".ts", ".java", ".c", ".cpp", ".json", ".yaml", ".yml", ".sql", ".xml"),
+    "文档": (
+        ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+        ".txt", ".md", ".csv", ".rtf", ".odt", ".ods", ".odp",
+        ".wps", ".et", ".dps", ".ofd",
+        ".epub", ".mobi", ".azw3", ".tex", ".bib",
+        ".pages", ".key", ".numbers",
+    ),
+    "图片": (
+        ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".svg", ".ico",
+        ".heic", ".heif", ".tif", ".tiff", ".psd", ".ai",
+        ".raw", ".cr2", ".nef", ".dng",
+    ),
+    "视频": (
+        ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".f4v",
+        ".rmvb", ".rm", ".webm", ".m4v", ".mpg", ".mpeg", ".m2ts", ".3gp",
+    ),
+    "音频": (
+        ".mp3", ".wav", ".flac", ".m4a", ".aac", ".m4r", ".amr",
+        ".ogg", ".wma", ".ape", ".aiff", ".opus", ".mid", ".midi",
+    ),
+    "压缩包": (".zip", ".rar", ".7z", ".tar", ".gz", ".tgz", ".bz2", ".xz"),
+    "安装包": (".exe", ".msi", ".dmg", ".apk", ".iso", ".deb", ".rpm", ".whl"),
+    "代码": (
+        ".py", ".pyw", ".ipynb", ".js", ".ts", ".jsx", ".tsx",
+        ".html", ".htm", ".css", ".scss", ".less", ".vue", ".svelte",
+        ".java", ".kt", ".c", ".cpp", ".cc", ".h", ".hpp", ".cs",
+        ".go", ".rs", ".php", ".rb", ".swift", ".r", ".m",
+        ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd",
+    ),
+    "数据与配置": (
+        ".json", ".yaml", ".yml", ".toml", ".xml", ".sql",
+        ".db", ".sqlite", ".sqlite3", ".mdb", ".accdb", ".parquet", ".dat",
+        ".ini", ".cfg", ".conf", ".reg", ".env",
+        ".log", ".tmp", ".bak", ".old", ".dmp",
+    ),
+    "字体": (".ttf", ".ttc", ".otf", ".woff", ".woff2", ".eot", ".fon"),
 }
+
+# 无扩展名或点开头常见特例文件名 -> (默认一级类, 默认二级子类)
+SPECIAL_FILENAMES: dict[str, tuple[str, str]] = {
+    "dockerfile": ("代码", "脚本与工程"),
+    "makefile": ("代码", "脚本与工程"),
+    "cmakelists.txt": ("代码", "脚本与工程"),
+    "procfile": ("代码", "脚本与工程"),
+    "vagrantfile": ("代码", "脚本与工程"),
+    "jenkinsfile": ("代码", "脚本与工程"),
+    "license": ("文档", "文本与笔记"),
+    "readme": ("文档", "文本与笔记"),
+    ".gitignore": ("数据与配置", "配置文件"),
+    ".gitattributes": ("数据与配置", "配置文件"),
+    ".editorconfig": ("数据与配置", "配置文件"),
+    ".env": ("数据与配置", "配置文件"),
+    ".npmrc": ("数据与配置", "配置文件"),
+    ".prettierrc": ("数据与配置", "配置文件"),
+    ".eslintrc": ("数据与配置", "配置文件"),
+}
+
+# 始终跳过的操作系统垃圾文件（即使开启点开头配置文件扫描也跳过）
+OS_JUNK_FILES: frozenset[str] = frozenset({
+    ".ds_store",
+    "thumbs.db",
+    "desktop.ini",
+})
 
 DEFAULT_EXCLUDED_DIRS: frozenset[str] = frozenset({
     ".git",

@@ -19,72 +19,101 @@ from typing import Literal
 from core.config import DEFAULT_CATEGORIES
 
 AppearanceMode = Literal["System", "Light", "Dark"]
-OrganizeMode = Literal["type", "month", "hybrid"]
+OrganizeMode = Literal["type", "type_sub", "month", "hybrid"]
 ExportFormat = Literal["markdown", "csv", "both", "none"]
 ProfileKey = Literal["default", "developer", "office", "student", "designer", "custom"]
 
-# 预设人群画像分类规则（参考业界常见目录管理规范与典型文件后缀分布）
+# 预设人群画像分类规则（参考业界常见目录管理规范与典型/偏门文件后缀分布，视频与音频彻底分离）
 RULE_PROFILES: dict[str, dict[str, object]] = {
     "default": {
         "label": "通用默认",
-        "description": "结构简洁，覆盖日常文档、图片、音视频、压缩包、安装包与代码。",
+        "description": "9 大清晰类别，视频与音频分离，区分代码、数据与配置、字体等日常与常见格式。",
         "categories": {k: list(v) for k, v in DEFAULT_CATEGORIES.items()},
     },
     "developer": {
         "label": "程序员 / 开发者",
-        "description": "细化源码、配置数据、技术文档、数据库日志、镜像安装包等工程类型。",
+        "description": "覆盖最全最细：源码脚本、前端样式、配置文件、数据库数据、日志备份、文档与音视频。",
         "categories": {
-            "源码与脚本": [".py", ".js", ".ts", ".tsx", ".jsx", ".java", ".c", ".cpp", ".h", ".go", ".rs", ".sh", ".ps1", ".bat"],
-            "配置与数据": [".json", ".yaml", ".yml", ".toml", ".ini", ".xml", ".env", ".csv"],
-            "前端与标记": [".html", ".css", ".scss", ".vue", ".svelte", ".svg"],
-            "技术文档与笔记": [".md", ".txt", ".pdf", ".doc", ".docx", ".rst", ".tex"],
-            "数据库与日志": [".db", ".sqlite", ".sql", ".log"],
-            "压缩归档": [".zip", ".tar", ".gz", ".7z", ".rar", ".bz2"],
-            "安装与镜像": [".exe", ".msi", ".dmg", ".iso", ".whl", ".apk"],
-            "图片与截图": [".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico"],
-            "音视频": [".mp4", ".mov", ".mkv", ".mp3", ".wav"],
+            "源码与脚本": [
+                ".py", ".pyw", ".ipynb", ".java", ".kt", ".scala",
+                ".c", ".cpp", ".cc", ".h", ".hpp", ".cs", ".go", ".rs",
+                ".php", ".rb", ".swift", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd",
+                "dockerfile", "makefile", "cmakelists.txt", "procfile", "vagrantfile", "jenkinsfile",
+            ],
+            "前端与样式": [
+                ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs",
+                ".html", ".htm", ".css", ".scss", ".sass", ".less", ".vue", ".svelte",
+            ],
+            "配置文件": [
+                ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".xml", ".reg",
+                ".env", ".gitignore", ".gitattributes", ".editorconfig", ".npmrc", ".prettierrc", ".eslintrc",
+            ],
+            "数据库与数据": [
+                ".sql", ".db", ".sqlite", ".sqlite3", ".mdb", ".accdb",
+                ".csv", ".tsv", ".parquet", ".feather", ".dat", ".arrow",
+            ],
+            "日志与备份": [".log", ".tmp", ".bak", ".old", ".dmp", ".swp"],
+            "技术文档": [".md", ".rst", ".txt", ".pdf", ".doc", ".docx", ".tex", "readme", "license"],
+            "压缩归档": [".zip", ".tar", ".gz", ".tgz", ".7z", ".rar", ".bz2", ".xz"],
+            "安装与镜像": [".exe", ".msi", ".dmg", ".iso", ".whl", ".apk", ".deb", ".rpm"],
+            "图片与截图": [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".bmp", ".psd"],
+            "字体": [".ttf", ".ttc", ".otf", ".woff", ".woff2", ".eot"],
+            "视频": [".mp4", ".mov", ".mkv", ".avi", ".wmv", ".rmvb", ".flv", ".webm", ".m4v", ".m2ts"],
+            "音频": [".mp3", ".wav", ".flac", ".m4a", ".aac", ".m4r", ".amr", ".ogg", ".wma", ".opus"],
         },
     },
     "office": {
         "label": "普通白领 / 办公族",
-        "description": "少而精的大类划分，突出文档、表格财务、PPT 汇报与邮件归档。",
+        "description": "大类精简直观，强化国产办公文档（WPS/OFD）、表格财务、PPT 汇报、邮件与录音。",
         "categories": {
-            "文档与报告": [".pdf", ".doc", ".docx", ".txt", ".rtf", ".md"],
-            "表格与财务": [".xls", ".xlsx", ".csv", ".ods"],
-            "演示汇报": [".ppt", ".pptx", ".key", ".odp"],
-            "图片与扫描件": [".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"],
-            "邮件与归档": [".eml", ".msg", ".zip", ".rar", ".7z"],
-            "音视频会议": [".mp3", ".m4a", ".wav", ".mp4", ".avi", ".mov"],
-            "软件工具": [".exe", ".msi", ".dmg"],
+            "文档与报告": [".pdf", ".doc", ".docx", ".wps", ".ofd", ".rtf", ".txt", ".md", ".odt", ".pages"],
+            "表格与财务": [".xls", ".xlsx", ".et", ".csv", ".ods", ".numbers"],
+            "演示汇报": [".ppt", ".pptx", ".dps", ".key", ".odp"],
+            "图片与扫描件": [".jpg", ".jpeg", ".png", ".bmp", ".webp", ".heic", ".heif", ".tif", ".tiff", ".gif"],
+            "视频": [".mp4", ".avi", ".mov", ".wmv", ".mkv", ".rmvb", ".flv", ".webm"],
+            "音频与录音": [".mp3", ".m4a", ".aac", ".amr", ".wav", ".wma", ".ogg", ".m4r"],
+            "邮件与压缩": [".eml", ".msg", ".zip", ".rar", ".7z"],
+            "数据与配置": [".json", ".xml", ".ini", ".log", ".bak", ".tmp"],
+            "软件工具": [".exe", ".msi", ".dmg", ".apk"],
         },
     },
     "student": {
         "label": "学生 / 科研党",
-        "description": "突出文献/电子书、课程作业、课件、实验数据与代码笔记本。",
+        "description": "突出学术文献（CAJ/TeX/EPUB）、作业笔记、实验数据、代码笔记本与网课/听力分离。",
         "categories": {
-            "文献与电子书": [".pdf", ".epub", ".mobi", ".azw3", ".caj", ".tex", ".bib"],
-            "作业与笔记": [".doc", ".docx", ".md", ".txt", ".rtf", ".xmind"],
-            "课程演示PPT": [".ppt", ".pptx", ".key", ".odp"],
-            "实验数据表格": [".xlsx", ".xls", ".csv", ".sav", ".mat"],
-            "代码与笔记本": [".py", ".ipynb", ".r", ".java", ".c", ".cpp", ".m", ".json"],
-            "图片与图表": [".png", ".jpg", ".jpeg", ".svg", ".webp", ".gif"],
-            "网课音视频": [".mp4", ".mkv", ".avi", ".mp3", ".m4a", ".wav"],
-            "压缩资料包": [".zip", ".rar", ".7z", ".tar", ".gz"],
-            "学习软件": [".exe", ".msi", ".dmg", ".apk"],
+            "文献与电子书": [".pdf", ".caj", ".nh", ".kdh", ".epub", ".mobi", ".azw3", ".tex", ".bib", ".ris"],
+            "作业与笔记": [".doc", ".docx", ".wps", ".md", ".txt", ".rtf", ".xmind", ".odt", ".pages"],
+            "课件PPT": [".ppt", ".pptx", ".dps", ".key", ".odp"],
+            "实验数据": [".xlsx", ".xls", ".csv", ".tsv", ".sav", ".mat", ".dat", ".parquet", ".db", ".sqlite"],
+            "代码与笔记本": [
+                ".py", ".ipynb", ".r", ".m", ".java", ".c", ".cpp", ".h", ".hpp",
+                ".html", ".css", ".js", ".ts", ".sh", ".json", ".yaml", ".yml", "dockerfile", "makefile",
+            ],
+            "图片与图表": [".png", ".jpg", ".jpeg", ".svg", ".webp", ".gif", ".tif", ".tiff", ".bmp", ".eps"],
+            "网课视频": [".mp4", ".mkv", ".avi", ".mov", ".wmv", ".rmvb", ".flv", ".webm", ".m2ts"],
+            "听力音频": [".mp3", ".m4a", ".aac", ".amr", ".ogg", ".wav", ".flac", ".wma", ".m4r"],
+            "压缩资料包": [".zip", ".rar", ".7z", ".tar", ".gz", ".bz2"],
+            "学习软件": [".exe", ".msi", ".dmg", ".apk", ".iso"],
+            "字体与配置": [".ttf", ".ttc", ".otf", ".ini", ".cfg", ".log", ".bak"],
         },
     },
     "designer": {
         "label": "设计师 / 自媒体",
-        "description": "区分工程源文件、成品导出图、矢量字体、剪辑工程与音频配乐。",
+        "description": "区分平面/UI 源文件、3D/剪辑工程、相机 RAW 原片、矢量字体、视频与音频配乐。",
         "categories": {
-            "设计工程源文件": [".psd", ".psb", ".ai", ".fig", ".sketch", ".xd", ".blend", ".c4d", ".prproj", ".aep", ".kra"],
-            "成品导出图片": [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tiff"],
+            "平面与UI源文件": [".psd", ".psb", ".ai", ".indd", ".cdr", ".fig", ".sketch", ".xd", ".kra", ".clip"],
+            "3D与剪辑工程": [".blend", ".c4d", ".max", ".fbx", ".obj", ".prproj", ".aep", ".drp", ".fcpxml"],
+            "成品与原片图片": [
+                ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".heic", ".heif",
+                ".tif", ".tiff", ".raw", ".cr2", ".nef", ".arw", ".dng",
+            ],
             "矢量与图标": [".svg", ".eps", ".ico", ".icns"],
-            "字体素材": [".ttf", ".otf", ".woff", ".woff2"],
-            "视频素材": [".mp4", ".mov", ".mkv", ".avi", ".flv", ".webm"],
-            "音频与配乐": [".mp3", ".wav", ".flac", ".aac", ".m4a", ".ogg"],
-            "需求与交付文档": [".pdf", ".doc", ".docx", ".ppt", ".pptx", ".txt", ".md"],
-            "压缩素材包": [".zip", ".rar", ".7z"],
+            "字体素材": [".ttf", ".ttc", ".otf", ".woff", ".woff2", ".eot"],
+            "视频素材": [".mp4", ".mov", ".mkv", ".avi", ".wmv", ".rmvb", ".flv", ".webm", ".m4v", ".m2ts"],
+            "音频与配乐": [".mp3", ".wav", ".flac", ".aac", ".m4a", ".m4r", ".amr", ".ogg", ".opus", ".aiff", ".ape"],
+            "需求与交付文档": [".pdf", ".doc", ".docx", ".ppt", ".pptx", ".txt", ".md", ".rtf", ".xlsx"],
+            "压缩素材包": [".zip", ".rar", ".7z", ".tar", ".gz"],
+            "软件与插件": [".exe", ".msi", ".dmg", ".apk"],
         },
     },
     "custom": {
@@ -185,6 +214,8 @@ class UserSettings:
     default_organize_mode: OrganizeMode = "type"
     include_subdirs: bool = True
     detect_duplicates: bool = True
+    include_dotfiles: bool = False
+    cleanup_empty_source_dirs: bool = False
     auto_export_format: ExportFormat = "markdown"
     active_profile: ProfileKey = "default"
     custom_categories: dict[str, list[str]] = field(
@@ -227,7 +258,7 @@ class UserSettings:
             appearance = "System"
 
         org_mode = data.get("default_organize_mode", "type")
-        if org_mode not in ("type", "month", "hybrid"):
+        if org_mode not in ("type", "type_sub", "month", "hybrid"):
             org_mode = "type"
 
         export_fmt = data.get("auto_export_format", "markdown")
@@ -257,6 +288,8 @@ class UserSettings:
             default_organize_mode=org_mode,
             include_subdirs=bool(data.get("include_subdirs", True)),
             detect_duplicates=bool(data.get("detect_duplicates", True)),
+            include_dotfiles=bool(data.get("include_dotfiles", False)),
+            cleanup_empty_source_dirs=bool(data.get("cleanup_empty_source_dirs", False)),
             auto_export_format=export_fmt,
             active_profile=profile,
             custom_categories=custom_cats,
