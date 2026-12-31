@@ -16,12 +16,15 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from core.config import DEFAULT_CATEGORIES
+from core.config import DEFAULT_CATEGORIES, DEFAULT_EXCLUDED_DIRS
 
 AppearanceMode = Literal["System", "Light", "Dark"]
 OrganizeMode = Literal["type", "type_sub", "month", "hybrid"]
 ExportFormat = Literal["markdown", "csv", "both", "none"]
 ProfileKey = Literal["default", "developer", "office", "student", "designer", "custom"]
+DuplicateKeepPolicy = Literal["oldest", "newest", "shortest_name"]
+ConflictPolicy = Literal["rename", "skip"]
+PreviewViewMode = Literal["list", "grouped"]
 
 # 预设人群画像分类规则（参考业界常见目录管理规范与典型/偏门文件后缀分布，视频与音频彻底分离）
 RULE_PROFILES: dict[str, dict[str, object]] = {
@@ -198,6 +201,23 @@ def parse_extensions(raw_text: str) -> list[str]:
     return normalized
 
 
+def parse_excluded_dirs(raw_text: str) -> list[str]:
+    """将用户输入的忽略目录字符串拆分为去重后的单层目录名列表。"""
+    tokens = [t.strip() for t in re.split(r"[,，;；\r\n]+|\s{2,}|\s+", raw_text) if t.strip()]
+    result: list[str] = []
+    seen: set[str] = set()
+    for token in tokens:
+        name = token.replace("\\", "/").strip("/").split("/")[-1].strip()
+        if not name or name in {".", ".."}:
+            continue
+        key = name.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(name)
+    return result
+
+
 def clone_profile_categories(profile_key: str) -> dict[str, list[str]]:
     """复制某个预设画像的分类规则，避免直接修改全局常量。"""
     profile = RULE_PROFILES.get(profile_key) or RULE_PROFILES["default"]
@@ -216,6 +236,11 @@ class UserSettings:
     detect_duplicates: bool = True
     include_dotfiles: bool = False
     cleanup_empty_source_dirs: bool = False
+    duplicate_keep_policy: DuplicateKeepPolicy = "oldest"
+    conflict_policy: ConflictPolicy = "rename"
+    default_preview_view: PreviewViewMode = "list"
+    default_library_mode: bool = False
+    custom_excluded_dirs: list[str] = field(default_factory=list)
     auto_export_format: ExportFormat = "markdown"
     active_profile: ProfileKey = "default"
     custom_categories: dict[str, list[str]] = field(
@@ -223,6 +248,53 @@ class UserSettings:
     )
     last_source_dir: str = ""
     last_target_dir: str = ""
+    library_mappings: dict[str, dict[str, str]] = field(default_factory=dict)
+
+    def effective_excluded_dirs(self) -> frozenset[str]:
+        """返回内置排除目录与用户自定义忽略目录的并集。"""
+        return DEFAULT_EXCLUDED_DIRS | frozenset(self.custom_excluded_dirs)
+
+    @staticmethod
+    def _library_key(library_root: Path) -> str:
+        return str(library_root.expanduser().resolve()).casefold()
+
+    def get_library_mapping(self, library_root: Path) -> dict[str, str]:
+        """返回指定图书馆根目录已记住的 `{分类名: 现有目录名}` 映射副本。"""
+        return dict(self.library_mappings.get(self._library_key(library_root), {}))
+
+    def set_library_mapping(
+        self,
+        library_root: Path,
+        category: str,
+        existing_dir_name: str,
+    ) -> None:
+        """记住某图书馆下“规则分类名 → 现有目录名”的映射关系。"""
+        clean_cat = category.strip()
+        clean_dir = existing_dir_name.strip()
+        if not clean_cat or not clean_dir:
+            return
+        key = self._library_key(library_root)
+        bucket = self.library_mappings.setdefault(key, {})
+        bucket[clean_cat] = clean_dir
+
+    def remove_library_mapping(self, library_key: str, category: str) -> bool:
+        """删除指定图书馆的某条映射；若该图书馆映射清空则一并移除键。"""
+        bucket = self.library_mappings.get(library_key)
+        if not bucket or category not in bucket:
+            return False
+        bucket.pop(category, None)
+        if not bucket:
+            self.library_mappings.pop(library_key, None)
+        return True
+
+    def clear_library_mappings(self, library_key: str | None = None) -> int:
+        """清空指定图书馆或全部图书馆的已记住映射，返回移除条数。"""
+        if library_key is not None:
+            bucket = self.library_mappings.pop(library_key, None)
+            return len(bucket) if bucket else 0
+        total = sum(len(bucket) for bucket in self.library_mappings.values())
+        self.library_mappings.clear()
+        return total
 
     def get_active_categories(self) -> dict[str, tuple[str, ...]]:
         """返回当前生效的 `{分类名: (扩展名元组...)}` 规则表。"""
@@ -242,17 +314,8 @@ class UserSettings:
         return settings_path
 
     @classmethod
-    def load(cls, settings_path: Path) -> UserSettings:
-        """从 JSON 文件加载设置；文件不存在或损坏时安全回退到默认值。"""
-        if not settings_path.exists():
-            return cls()
-        try:
-            data = json.loads(settings_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return cls()
-        if not isinstance(data, dict):
-            return cls()
-
+    def from_dict(cls, data: dict[str, object]) -> UserSettings:
+        """从字典安全解析 `UserSettings`（向后兼容旧版缺失字段）。"""
         appearance = data.get("appearance_mode", "System")
         if appearance not in ("System", "Light", "Dark"):
             appearance = "System"
@@ -265,9 +328,28 @@ class UserSettings:
         if export_fmt not in ("markdown", "csv", "both", "none"):
             export_fmt = "markdown"
 
+        dup_policy = data.get("duplicate_keep_policy", "oldest")
+        if dup_policy not in ("oldest", "newest", "shortest_name"):
+            dup_policy = "oldest"
+
+        conflict_policy = data.get("conflict_policy", "rename")
+        if conflict_policy not in ("rename", "skip"):
+            conflict_policy = "rename"
+
+        preview_view = data.get("default_preview_view", "list")
+        if preview_view not in ("list", "grouped"):
+            preview_view = "list"
+
         profile = data.get("active_profile", "default")
         if profile not in RULE_PROFILES:
             profile = "default"
+
+        raw_excluded = data.get("custom_excluded_dirs")
+        excluded_dirs: list[str] = []
+        if isinstance(raw_excluded, list):
+            excluded_dirs = parse_excluded_dirs(",".join(str(x) for x in raw_excluded))
+        elif isinstance(raw_excluded, str):
+            excluded_dirs = parse_excluded_dirs(raw_excluded)
 
         raw_custom = data.get("custom_categories")
         custom_cats: dict[str, list[str]] = {}
@@ -283,16 +365,67 @@ class UserSettings:
         last_source = data.get("last_source_dir", "")
         last_target = data.get("last_target_dir", "")
 
+        raw_lib_mappings = data.get("library_mappings")
+        lib_mappings: dict[str, dict[str, str]] = {}
+        if isinstance(raw_lib_mappings, dict):
+            for lib_key, mapping in raw_lib_mappings.items():
+                if not isinstance(lib_key, str) or not isinstance(mapping, dict):
+                    continue
+                cleaned_bucket = {
+                    str(cat).strip(): str(target).strip()
+                    for cat, target in mapping.items()
+                    if isinstance(cat, str)
+                    and isinstance(target, str)
+                    and cat.strip()
+                    and target.strip()
+                }
+                if cleaned_bucket:
+                    lib_mappings[lib_key.casefold()] = cleaned_bucket
+
         return cls(
-            appearance_mode=appearance,
-            default_organize_mode=org_mode,
+            appearance_mode=appearance,  # type: ignore[arg-type]
+            default_organize_mode=org_mode,  # type: ignore[arg-type]
             include_subdirs=bool(data.get("include_subdirs", True)),
             detect_duplicates=bool(data.get("detect_duplicates", True)),
             include_dotfiles=bool(data.get("include_dotfiles", False)),
             cleanup_empty_source_dirs=bool(data.get("cleanup_empty_source_dirs", False)),
-            auto_export_format=export_fmt,
-            active_profile=profile,
+            duplicate_keep_policy=dup_policy,  # type: ignore[arg-type]
+            conflict_policy=conflict_policy,  # type: ignore[arg-type]
+            default_preview_view=preview_view,  # type: ignore[arg-type]
+            default_library_mode=bool(data.get("default_library_mode", False)),
+            custom_excluded_dirs=excluded_dirs,
+            auto_export_format=export_fmt,  # type: ignore[arg-type]
+            active_profile=profile,  # type: ignore[arg-type]
             custom_categories=custom_cats,
             last_source_dir=last_source if isinstance(last_source, str) else "",
             last_target_dir=last_target if isinstance(last_target, str) else "",
+            library_mappings=lib_mappings,
         )
+
+    @classmethod
+    def load(cls, settings_path: Path) -> UserSettings:
+        """从 JSON 文件加载设置；文件不存在或损坏时安全回退到默认值。"""
+        if not settings_path.exists():
+            return cls()
+        try:
+            data = json.loads(settings_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return cls()
+        if not isinstance(data, dict):
+            return cls()
+        return cls.from_dict(data)
+
+    @classmethod
+    def import_from_file(cls, source_path: Path) -> UserSettings:
+        """从指定 JSON 文件导入配置；文件非法或不是 JSON 对象时抛出 ValueError。"""
+        try:
+            raw_text = source_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise ValueError(f"无法读取配置文件：{exc}") from exc
+        try:
+            data = json.loads(raw_text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"配置文件不是有效的 JSON：{exc}") from exc
+        if not isinstance(data, dict):
+            raise ValueError("配置文件顶层必须是 JSON 对象。")  # noqa: TRY004
+        return cls.from_dict(data)

@@ -1,18 +1,22 @@
-"""图书馆归档模式核心模块（只读两级画像分析、视频/音频分离匹配、既有重复目录复用、跨库去重）。
+"""图书馆归档模式核心模块（单遍高速扫描、映射记忆、三级简单匹配与两级保守投递）。
 
 文件作用：
-- `scan_library()`：只读扫描用户现有的“图书馆”目标目录（一级与二级子目录画像、文件大小索引及既有重复目录）。
-- `_match_existing_category()`：优先按一级目录扩展名画像匹配，其次按分离后的跨画像语义组匹配（视频与音频互不串台）。
-- `_match_existing_subcategory()`：在命中一级目录后，尝试匹配其下已有的二级子目录（绝不擅自新建二级目录）。
-- `generate_library_plan()`：生成归档方案；绝不改动图书馆已有文件；
-  - 若图书馆已存在重复目录（如 `10_重复文件`），直接复用，不再另建 `_重复文件待处理`；
-  - 若无合适一级目录，默认 `requires_new_dir=True, selected=False, user_approved=False`。
+- `scan_library()`：基于 `os.scandir` 单遍扫描现有“图书馆”目标目录（一级/二级画像、文件大小索引及既有重复目录），避免双重遍历。
+- `_match_existing_category()`：按优先级执行：
+  1. 用户已记住的映射（最高优先级）；
+  2. 扩展名画像 $O(1)$ 查表；
+  3. 剥离编号前缀后的名称包含与严格语义组匹配（视频与音频互不串台）；
+  4. 高置信度字符重合兜底（唯一最高分且 >= 0.65，低置信度不瞎猜，留给用户一键绑定或后续 AI）；
+  5. 无独立视频/音频目录时，才允许合并“音视频”目录兜底。
+- `generate_library_plan()`：生成两级保守归档方案；绝不改动图书馆已有文件，缺失一级目录时暂停请示用户。
 """
 
 from __future__ import annotations
 
 import os
+import re
 from collections import defaultdict
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from core.config import (
@@ -33,10 +37,16 @@ from core.scanner import compute_sha256
 # 既有重复目录识别关键词
 _DUPLICATE_DIR_KEYWORDS = ("重复", "duplicate", "冗余")
 
+# 剥离常见目录编号前缀：如 "01_"、"02-"、"3."、"[1] "、"(01)"、"（2）"
+_DIR_PREFIX_RE = re.compile(r"^\s*(?:[\[\(（]\s*\d+\s*[\]\)）]|\d+\s*[_\-\.、\s]+)\s*")
+
+# 字符重合兜底阈值（宁缺毋滥，低置信度不瞎猜）
+_OVERLAP_THRESHOLD = 0.65
+
 # 严格分离的跨人群画像语义组（确保“视频”与“音频”绝不串台）
 _SEMANTIC_GROUPS: tuple[tuple[str, ...], ...] = (
     (
-        "文档", "技术文档", "作业", "笔记", "文献", "电子书", "资料", "论文",
+        "文档", "文库", "文档库", "档案", "技术文档", "作业", "笔记", "文献", "电子书", "资料", "论文",
         "课件", "学习", "课程", "报告", "交付", "需求", "report", "doc", "study",
         "note", "paper", "book", "ebook", "wiki",
     ),
@@ -47,7 +57,7 @@ _SEMANTIC_GROUPS: tuple[tuple[str, ...], ...] = (
         "演示", "汇报", "课程演示", "幻灯片", "ppt", "slides", "presentation", "keynote",
     ),
     (
-        "图片", "照片", "截图", "相册", "图像", "成品导出", "导出图片", "原片",
+        "图片", "图库", "图片库", "美图", "照片", "截图", "相册", "图像", "成品导出", "导出图片", "原片",
         "图表", "矢量", "图标", "image", "photo", "pic", "screenshot", "vector", "icon",
     ),
     (
@@ -55,31 +65,31 @@ _SEMANTIC_GROUPS: tuple[tuple[str, ...], ...] = (
         "源文件", "design", "psd", "figma", "blend",
     ),
     (
-        "视频", "视频影像", "影像", "电影", "网课视频", "视频素材",
+        "视频", "视频库", "视频影像", "影像", "影片", "电影", "网课视频", "视频素材",
         "video", "movie", "clip",
     ),
     (
-        "音频", "音乐音频", "音乐", "录音", "配乐", "音频与录音", "听力音频", "音频与配乐",
+        "音频", "音频库", "音乐库", "音乐音频", "音乐", "歌单", "录音", "配乐", "音频与录音", "听力音频", "音频与配乐",
         "audio", "music", "sound", "voice",
     ),
     (
-        "压缩包", "压缩", "归档", "压缩资料包", "压缩素材包",
+        "压缩包", "压缩库", "归档库", "压缩", "归档", "压缩资料包", "压缩素材包",
         "zip", "archive",
     ),
     (
-        "安装包", "安装", "镜像", "软件", "工具", "学习软件", "安装与镜像", "软件与插件",
+        "安装包", "安装包库", "软件库", "应用", "安装", "镜像", "软件", "工具", "学习软件", "安装与镜像", "软件与插件",
         "setup", "installer", "software", "app", "iso",
     ),
     (
-        "代码", "源码", "脚本", "前端与样式", "笔记本", "源码与脚本", "代码与笔记本",
-        "code", "src", "script", "dev",
+        "代码", "代码库", "代码仓", "编程", "开发", "工程", "程序", "源码", "脚本", "前端与样式", "笔记本",
+        "源码与脚本", "代码与笔记本", "code", "src", "script", "dev",
     ),
     (
-        "数据与配置", "数据", "数据文件", "实验数据", "数据库", "数据库与数据",
+        "数据与配置", "数据", "数据文件", "数据仓", "资料库", "实验数据", "数据库", "数据库库", "数据库与数据",
         "配置", "配置文件", "日志", "备份", "日志与备份", "data", "db", "sql", "config", "log", "backup",
     ),
     (
-        "字体", "字体素材", "字体与配置", "font", "typography",
+        "字体", "字体库", "字体素材", "字体与配置", "font", "typography",
     ),
     (
         "邮件", "email", "mail", "eml",
@@ -128,45 +138,63 @@ _SUBCATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
 }
 
 
+def _strip_dir_prefix(name: str) -> str:
+    """剥离目录名常见编号前缀并小写化（如 `05_代码库` → `代码库`）。"""
+    stripped = _DIR_PREFIX_RE.sub("", name).strip()
+    return (stripped or name.strip()).lower()
+
+
 def _is_duplicate_dir_name(name: str) -> bool:
     lower_name = name.lower()
     return any(kw in lower_name for kw in _DUPLICATE_DIR_KEYWORDS)
 
 
-def _walk_stats(target: Path) -> tuple[dict[str, int], int, dict[int, list[Path]]]:
-    """只读遍历目录，返回 `(扩展名计数, 文件总数, 按大小分组的文件路径)`。"""
+def _scan_subtree_fast(target: Path) -> tuple[dict[str, int], int, dict[int, list[Path]]]:
+    """基于 `os.scandir` 的单遍非递归栈遍历（不跟符号链接，减少 Windows 系统调用）。"""
     ext_counts: dict[str, int] = defaultdict(int)
     total_files = 0
     size_index: dict[int, list[Path]] = defaultdict(list)
 
-    for current_root, dir_names, file_names in os.walk(target, followlinks=False):
-        dir_names[:] = [
-            d
-            for d in dir_names
-            if not d.startswith(".") and not (Path(current_root) / d).is_symlink()
-        ]
-        for fname in file_names:
-            if fname.startswith("."):
-                continue
-            fpath = Path(current_root) / fname
-            if fpath.is_symlink():
-                continue
-            ext = fpath.suffix.lower()
-            if ext:
-                ext_counts[ext] += 1
-            total_files += 1
-            try:
-                size = fpath.stat().st_size
-            except OSError:
-                continue
-            if size > 0:
-                size_index[size].append(fpath)
+    stack: list[Path] = [target]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as it:
+                for entry in it:
+                    name = entry.name
+                    if name.startswith("."):
+                        continue
+                    try:
+                        if entry.is_symlink():
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(Path(entry.path))
+                        elif entry.is_file(follow_symlinks=False):
+                            ext = os.path.splitext(name)[1].lower()
+                            if ext:
+                                ext_counts[ext] += 1
+                            total_files += 1
+                            try:
+                                size = entry.stat(follow_symlinks=False).st_size
+                            except OSError:
+                                continue
+                            if size > 0:
+                                size_index[size].append(Path(entry.path))
+                    except OSError:
+                        continue
+        except OSError:
+            continue
 
     return dict(ext_counts), total_files, size_index
 
 
+def _merge_counts(target: dict[str, int], source: dict[str, int]) -> None:
+    for ext, count in source.items():
+        target[ext] += count
+
+
 def scan_library(library_dir: Path | str) -> LibraryProfile:
-    """只读扫描现有“图书馆”目标目录的一级/二级分类文件夹、扩展名画像与重复目录。"""
+    """单遍只读扫描现有“图书馆”目标目录的一级/二级分类文件夹、扩展名画像与重复目录。"""
     root = Path(library_dir).expanduser().resolve()
     if not root.exists():
         raise FileNotFoundError(f"目标图书馆目录不存在：{root}")
@@ -177,37 +205,70 @@ def scan_library(library_dir: Path | str) -> LibraryProfile:
     files_by_size: dict[int, list[Path]] = defaultdict(list)
     duplicate_dir: Path | None = None
 
-    for entry in sorted(root.iterdir(), key=lambda p: p.name):
-        if not entry.is_dir():
-            continue
-        if entry.name.startswith(".") or entry.is_symlink():
-            continue
+    top_dirs: list[Path] = []
+    with os.scandir(root) as it:
+        for entry in it:
+            if entry.name.startswith("."):
+                continue
+            try:
+                if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                    continue
+            except OSError:
+                continue
+            top_dirs.append(Path(entry.path))
 
+    for top_path in sorted(top_dirs, key=lambda p: p.name):
         # 自动识别图书馆已预设的重复文件目录（如 10_重复文件）
-        if entry.name == DUPLICATE_QUARANTINE_DIR or _is_duplicate_dir_name(entry.name):
+        if top_path.name == DUPLICATE_QUARANTINE_DIR or _is_duplicate_dir_name(top_path.name):
             if duplicate_dir is None:
-                duplicate_dir = entry
+                duplicate_dir = top_path
+            continue
+        if top_path.name in DEFAULT_EXCLUDED_DIRS:
             continue
 
-        if entry.name in DEFAULT_EXCLUDED_DIRS:
+        ext_counts: dict[str, int] = defaultdict(int)
+        total_files = 0
+        sub_dirs: list[Path] = []
+
+        try:
+            with os.scandir(top_path) as it:
+                for entry in it:
+                    name = entry.name
+                    if name.startswith("."):
+                        continue
+                    try:
+                        if entry.is_symlink():
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            sub_dirs.append(Path(entry.path))
+                        elif entry.is_file(follow_symlinks=False):
+                            ext = os.path.splitext(name)[1].lower()
+                            if ext:
+                                ext_counts[ext] += 1
+                            total_files += 1
+                            try:
+                                size = entry.stat(follow_symlinks=False).st_size
+                            except OSError:
+                                continue
+                            if size > 0:
+                                files_by_size[size].append(Path(entry.path))
+                    except OSError:
+                        continue
+        except OSError:
             continue
 
-        ext_counts, total_files, sub_sizes = _walk_stats(entry)
-        for size, paths in sub_sizes.items():
-            files_by_size[size].extend(paths)
-
-        # 扫描直接二级子目录（只读画像，绝不往深处递归过拟合）
+        # 每个二级子目录仅扫描一次，同时合并统计到一级画像与全局大小索引
         subcategories: list[LibraryCategoryProfile] = []
-        for sub_entry in sorted(entry.iterdir(), key=lambda p: p.name):
-            if not sub_entry.is_dir():
-                continue
-            if sub_entry.name.startswith(".") or sub_entry.is_symlink():
-                continue
-            sub_ext_counts, sub_total, _ = _walk_stats(sub_entry)
+        for sub_path in sorted(sub_dirs, key=lambda p: p.name):
+            sub_ext_counts, sub_total, sub_sizes = _scan_subtree_fast(sub_path)
+            _merge_counts(ext_counts, sub_ext_counts)
+            total_files += sub_total
+            for size, paths in sub_sizes.items():
+                files_by_size[size].extend(paths)
             subcategories.append(
                 LibraryCategoryProfile(
-                    name=sub_entry.name,
-                    path=sub_entry,
+                    name=sub_path.name,
+                    path=sub_path,
                     extension_counts=sub_ext_counts,
                     total_files=sub_total,
                 )
@@ -215,9 +276,9 @@ def scan_library(library_dir: Path | str) -> LibraryProfile:
 
         categories.append(
             LibraryCategoryProfile(
-                name=entry.name,
-                path=entry,
-                extension_counts=ext_counts,
+                name=top_path.name,
+                path=top_path,
+                extension_counts=dict(ext_counts),
                 total_files=total_files,
                 subcategories=subcategories,
             )
@@ -231,8 +292,20 @@ def scan_library(library_dir: Path | str) -> LibraryProfile:
     )
 
 
+def _build_ext_index(profile: LibraryProfile) -> dict[str, LibraryCategoryProfile]:
+    """预构建 `ext -> 拥有最多同类文件的一级目录` 索引，支持 O(1) 查询。"""
+    best_counts: dict[str, int] = {}
+    ext_index: dict[str, LibraryCategoryProfile] = {}
+    for cat in profile.categories:
+        for ext, count in cat.extension_counts.items():
+            if count > best_counts.get(ext, 0):
+                best_counts[ext] = count
+                ext_index[ext] = cat
+    return ext_index
+
+
 def _find_semantic_group_index(text: str) -> int | None:
-    lower_text = text.lower()
+    lower_text = _strip_dir_prefix(text)
     for idx, group in enumerate(_SEMANTIC_GROUPS):
         if any(term.lower() in lower_text for term in group):
             return idx
@@ -241,8 +314,8 @@ def _find_semantic_group_index(text: str) -> int | None:
 
 def _expand_semantic_keywords(category_name: str) -> tuple[str, ...]:
     """根据分类名收集所属语义组的全部关键词（严格分离视频/音频）。"""
-    lower_cat = category_name.lower()
-    collected: list[str] = [category_name]
+    lower_cat = _strip_dir_prefix(category_name)
+    collected: list[str] = [lower_cat]
     seen: set[str] = {lower_cat}
     for group in _SEMANTIC_GROUPS:
         if any(term.lower() == lower_cat or term.lower() in lower_cat for term in group):
@@ -254,54 +327,102 @@ def _expand_semantic_keywords(category_name: str) -> tuple[str, ...]:
     return tuple(collected)
 
 
+def _best_overlap_match(
+    suggested_category: str,
+    profile: LibraryProfile,
+) -> tuple[LibraryCategoryProfile | None, float]:
+    """高置信度字符重合兜底：需唯一最高分且 >= _OVERLAP_THRESHOLD，避免低置信度瞎猜。"""
+    clean_suggested = _strip_dir_prefix(suggested_category)
+    if len(clean_suggested) < 2:
+        return None, 0.0
+
+    best_cat: LibraryCategoryProfile | None = None
+    best_score = 0.0
+    is_tie = False
+
+    for cat in profile.categories:
+        clean_dir = _strip_dir_prefix(cat.name)
+        if not clean_dir or any(m in clean_dir for m in _COMBINED_MEDIA_TERMS):
+            continue
+        score = SequenceMatcher(None, clean_suggested, clean_dir).ratio()
+        if score > best_score:
+            best_score = score
+            best_cat = cat
+            is_tie = False
+        elif best_cat is not None and abs(score - best_score) < 1e-6:
+            is_tie = True
+
+    if best_cat is not None and not is_tie and best_score >= _OVERLAP_THRESHOLD:
+        return best_cat, best_score
+    return None, 0.0
+
+
 def _match_existing_category(
     extension: str,
     suggested_category: str,
     profile: LibraryProfile,
+    *,
+    category_mappings: dict[str, str] | None = None,
+    ext_index: dict[str, LibraryCategoryProfile] | None = None,
+    name_index: dict[str, LibraryCategoryProfile] | None = None,
 ) -> tuple[LibraryCategoryProfile | None, str]:
-    """优先按已有目录扩展名画像匹配，其次按分离后的跨画像语义关键词匹配。"""
-    ext = extension.lower()
-
-    # 1. 扩展名画像匹配（排除明显跨类误投，比如仅含 0 个文件不会命中）
-    if ext:
-        best_by_ext: LibraryCategoryProfile | None = None
-        best_count = 0
-        for cat in profile.categories:
-            cnt = cat.extension_counts.get(ext, 0)
-            if cnt > best_count:
-                best_count = cnt
-                best_by_ext = cat
-        if best_by_ext is not None:
+    """按优先级匹配图书馆已有目录：记忆映射 → 扩展名画像 → 名称/语义组 → 高置信度重合 → 合并媒体兜底。"""
+    # 1. 用户已记住的映射（最高优先级）
+    if category_mappings and suggested_category in category_mappings:
+        target_name = category_mappings[suggested_category]
+        lookup = name_index or {cat.name: cat for cat in profile.categories}
+        mapped_cat = lookup.get(target_name)
+        if mapped_cat is not None:
             return (
-                best_by_ext,
-                f"匹配现有目录「{best_by_ext.name}」（内含 {best_count} 个同类 {ext} 文件）",
+                mapped_cat,
+                f"按已记住的映射「{suggested_category} → {mapped_cat.name}」归档",
             )
 
-    # 2. 一级目录名直接包含匹配
-    lower_suggested = suggested_category.lower()
-    for cat in profile.categories:
-        lower_name = cat.name.lower()
-        if lower_suggested in lower_name or lower_name in lower_suggested:
-            return cat, f"匹配现有目录「{cat.name}」（目录名称直接匹配「{suggested_category}」）"
+    # 2. 扩展名画像匹配（O(1) 查表）
+    ext = extension.lower()
+    if ext:
+        best_by_ext = (ext_index if ext_index is not None else _build_ext_index(profile)).get(ext)
+        if best_by_ext is not None:
+            cnt = best_by_ext.extension_counts.get(ext, 0)
+            return (
+                best_by_ext,
+                f"匹配现有目录「{best_by_ext.name}」（内含 {cnt} 个同类 {ext} 文件）",
+            )
 
-    # 3. 严格语义组匹配（视频 ≠ 音频，代码 ≠ 数据）
+    # 3. 剥离编号前缀后名称直接包含匹配
+    clean_suggested = _strip_dir_prefix(suggested_category)
+    for cat in profile.categories:
+        clean_name = _strip_dir_prefix(cat.name)
+        if any(m in clean_name for m in _COMBINED_MEDIA_TERMS):
+            continue
+        if clean_suggested in clean_name or clean_name in clean_suggested:
+            return cat, f"匹配现有目录「{cat.name}」（目录名称匹配「{suggested_category}」）"
+
+    # 4. 严格语义组匹配（视频 ≠ 音频，代码 ≠ 数据）
     keywords = _expand_semantic_keywords(suggested_category)
     suggested_group_idx = _find_semantic_group_index(suggested_category)
     for cat in profile.categories:
-        lower_name = cat.name.lower()
-        # 跳过“音视频”合并目录，先找独立“视频”或“音频”目录
-        if any(m in lower_name for m in _COMBINED_MEDIA_TERMS):
+        clean_name = _strip_dir_prefix(cat.name)
+        if any(m in clean_name for m in _COMBINED_MEDIA_TERMS):
             continue
-        if any(kw.lower() in lower_name for kw in keywords):
+        if any(kw.lower() in clean_name for kw in keywords):
             return cat, f"匹配现有目录「{cat.name}」（语义匹配「{suggested_category}」）"
 
-    # 4. 仅当不存在独立视频/音频目录时，才允许音视频合并目录兜底
+    # 5. 高置信度字符重合兜底（宁缺毋滥）
+    overlap_cat, overlap_score = _best_overlap_match(suggested_category, profile)
+    if overlap_cat is not None:
+        return (
+            overlap_cat,
+            f"匹配现有目录「{overlap_cat.name}」（名称相似度 {overlap_score:.0%}）",
+        )
+
+    # 6. 仅当不存在独立视频/音频目录时，才允许音视频合并目录兜底
     if suggested_group_idx is not None and any(
         t in ("视频", "音频") for t in _SEMANTIC_GROUPS[suggested_group_idx]
     ):
         for cat in profile.categories:
-            lower_name = cat.name.lower()
-            if any(m in lower_name for m in _COMBINED_MEDIA_TERMS):
+            clean_name = _strip_dir_prefix(cat.name)
+            if any(m in clean_name for m in _COMBINED_MEDIA_TERMS):
                 return cat, f"匹配现有合并媒体目录「{cat.name}」（无独立「{suggested_category}」目录）"
 
     return None, ""
@@ -322,8 +443,8 @@ def _match_existing_subcategory(
     for file_kws, dir_kws in _SUBDIR_FILENAME_KEYWORDS:
         if any(fkw in lower_fname for fkw in file_kws):
             for sub in parent_cat.subcategories:
-                sub_lower = sub.name.lower()
-                if any(dkw in sub_lower for dkw in dir_kws):
+                sub_clean = _strip_dir_prefix(sub.name)
+                if any(dkw in sub_clean for dkw in dir_kws):
                     return sub, f"命中二级目录「{parent_cat.name}/{sub.name}」（文件名关键词匹配）"
 
     # 2. 二级目录扩展名画像匹配
@@ -346,8 +467,8 @@ def _match_existing_subcategory(
     if suggested_sub:
         sub_kws = _SUBCATEGORY_KEYWORDS.get(suggested_sub, (suggested_sub.lower(),))
         for sub in parent_cat.subcategories:
-            sub_lower = sub.name.lower()
-            if any(kw in sub_lower for kw in sub_kws):
+            sub_clean = _strip_dir_prefix(sub.name)
+            if any(kw in sub_clean for kw in sub_kws):
                 return (
                     sub,
                     f"命中二级目录「{parent_cat.name}/{sub.name}」（子类「{suggested_sub}」匹配）",
@@ -438,11 +559,15 @@ def generate_library_plan(
     *,
     categories: dict[str, tuple[str, ...]] = DEFAULT_CATEGORIES,
     detect_library_duplicates: bool = True,
+    category_mappings: dict[str, str] | None = None,
 ) -> list[PlanItem]:
     """生成“图书馆归档”两级整理方案：绝不改动原有文件，缺失一级目录时暂停请示用户。"""
     output_root = validate_target_directory(scan_result.root_dir, library_profile.root_dir)
     plans: list[PlanItem] = []
     lib_hash_cache: dict[Path, str] = {}
+    ext_index = _build_ext_index(library_profile)
+    name_index = {cat.name: cat for cat in library_profile.categories}
+    match_cache: dict[tuple[str, str], tuple[LibraryCategoryProfile | None, str]] = {}
 
     for item in scan_result.files:
         if item.is_duplicate_extra:
@@ -483,9 +608,18 @@ def generate_library_plan(
                 continue
 
         suggested_cat = classify_file(item.name, item.extension, categories)
-        matched_cat, match_reason = _match_existing_category(
-            item.extension, suggested_cat, library_profile
-        )
+        cache_key = (item.extension.lower(), suggested_cat)
+        if cache_key not in match_cache:
+            match_cache[cache_key] = _match_existing_category(
+                item.extension,
+                suggested_cat,
+                library_profile,
+                category_mappings=category_mappings,
+                ext_index=ext_index,
+                name_index=name_index,
+            )
+        matched_cat, match_reason = match_cache[cache_key]
+
         if matched_cat is not None:
             matched_sub, sub_reason = _match_existing_subcategory(item, matched_cat)
             if matched_sub is not None:

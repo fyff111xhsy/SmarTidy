@@ -130,7 +130,7 @@ class AppConfig:
     def from_env(cls) -> AppConfig:
         mock_raw = os.getenv("MOCK_MODE", "true").strip().lower()
         mock_mode = mock_raw in {"1", "true", "yes", "on"}
-        data_dir_raw = os.getenv("SMARTTIDY_DATA_DIR", "data").strip() or "data"
+        data_dir_raw = (os.getenv("SMARTIDY_DATA_DIR") or os.getenv("SMARTTIDY_DATA_DIR") or "data").strip() or "data"
         data_dir = Path(data_dir_raw)
         if not data_dir.is_absolute():
             data_dir = get_app_base_dir() / data_dir

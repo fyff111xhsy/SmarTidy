@@ -14,9 +14,12 @@ import hashlib
 import os
 from collections import defaultdict
 from pathlib import Path
+from typing import Literal
 
 from core.config import DEFAULT_EXCLUDED_DIRS, OS_JUNK_FILES
 from core.models import FileItem, ScanResult
+
+DuplicateKeepPolicy = Literal["oldest", "newest", "shortest_name"]
 
 _HASH_CHUNK_SIZE = 1024 * 1024  # 1 MB
 
@@ -37,6 +40,7 @@ def scan_directory(
     detect_duplicates: bool = True,
     include_dotfiles: bool = False,
     excluded_dirs: frozenset[str] = DEFAULT_EXCLUDED_DIRS,
+    duplicate_keep_policy: DuplicateKeepPolicy = "oldest",
 ) -> ScanResult:
     """扫描目标文件夹并返回结构化统计结果。"""
     root = Path(root_dir).expanduser().resolve()
@@ -111,8 +115,13 @@ def scan_directory(
             for group in by_hash.values():
                 if len(group) < 2:
                     continue
-                # 默认保留最早修改的一份，其余标记为重复冗余
-                group.sort(key=lambda x: x.modified_ts)
+                # 根据用户设置的保留策略排序：索引 0 保留，其余标记为重复冗余
+                if duplicate_keep_policy == "newest":
+                    group.sort(key=lambda x: (-x.modified_ts, len(x.name), x.name))
+                elif duplicate_keep_policy == "shortest_name":
+                    group.sort(key=lambda x: (len(x.name), x.modified_ts, x.name))
+                else:
+                    group.sort(key=lambda x: (x.modified_ts, len(x.name), x.name))
                 for idx, item in enumerate(group):
                     item.duplicate_group_id = group_id
                     if idx > 0:

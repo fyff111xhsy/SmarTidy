@@ -1,4 +1,4 @@
-"""SmartTidy 核心流程冒烟与安全回滚单元测试。"""
+"""SmarTidy 核心流程冒烟与安全回滚单元测试。"""
 
 from __future__ import annotations
 

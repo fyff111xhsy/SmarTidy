@@ -13,11 +13,14 @@ import shutil
 import uuid
 from collections.abc import Callable
 from pathlib import Path
+from typing import Literal
 
 from core.config import DEFAULT_EXCLUDED_DIRS
 from core.db import HistoryDB
 from core.models import ExecutionReport, OperationRecord, PlanItem
 from core.rules import ALL_SUBCATEGORY_NAMES
+
+ConflictPolicy = Literal["rename", "skip"]
 
 _MONTH_FOLDER_RE = re.compile(r"^\d{4}-\d{2}$")
 
@@ -76,6 +79,7 @@ def execute_plan(
     on_progress: Callable[[int, int, str], None] | None = None,
     *,
     cleanup_empty_source_dirs: bool = False,
+    conflict_policy: ConflictPolicy = "rename",
 ) -> ExecutionReport:
     """安全执行用户勾选的整理方案，并将结果写入日志数据库。"""
     selected = [p for p in plans if p.selected and p.action != "skip"]
@@ -118,6 +122,18 @@ def execute_plan(
             continue
 
         try:
+            if conflict_policy == "skip" and plan.target_path.exists():
+                skipped_count += 1
+                records.append(
+                    OperationRecord(
+                        source_path=str(plan.source_path),
+                        target_path=str(plan.target_path),
+                        action=plan.action,
+                        status="skipped",
+                        message="目标已存在同名文件，按设置跳过保护",
+                    )
+                )
+                continue
             final_target = resolve_conflict_path(plan.target_path)
             final_target.parent.mkdir(parents=True, exist_ok=True)
             source_parent = plan.source_path.parent

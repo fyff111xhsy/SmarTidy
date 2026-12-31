@@ -49,7 +49,7 @@ def export_markdown_report(report: ExecutionReport, output_path: Path) -> Path:
     """将执行结果导出为简洁的 Markdown 报告。"""
     output_path.parent.mkdir(parents=True, exist_ok=True)
     lines = [
-        f"# SmartTidy 整理报告（批次 `{report.batch_id}`）",
+        f"# SmarTidy 整理报告（批次 `{report.batch_id}`）",
         "",
         f"- **目标目录**：`{report.root_dir}`",
         f"- **计划执行**：{report.total_selected} 项",
