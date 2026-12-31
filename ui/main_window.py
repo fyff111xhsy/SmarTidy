@@ -1,4 +1,4 @@
-"""SmartTidy 桌面主窗口（导航壳层与后台线程调度中心）。
+"""SmarTidy 桌面主窗口（导航壳层与后台线程调度中心）。
 
 文件作用：
 - 组装左侧导航栏与 4 个独立页面视图（`ScanView`、`PreviewView`、`HistoryView`、`SettingsView`）。
@@ -27,7 +27,7 @@ from core.scanner import scan_directory
 from core.settings import RULE_PROFILES, UserSettings
 from ui import theme
 from ui.components.widgets import ORGANIZE_MODE_LABELS, make_badge, open_in_file_manager
-from ui.state import AppState
+from ui.state import AppState, batch_reassign_category_to_existing_dir
 from ui.views.history_view import HistoryView
 from ui.views.preview_view import PreviewView
 from ui.views.scan_view import ScanView
@@ -35,7 +35,7 @@ from ui.views.settings_view import SettingsView
 
 
 class MainWindow(ctk.CTk):
-    """SmartTidy 主应用窗口（精简壳层）。
+    """SmarTidy 主应用窗口（精简壳层）。
 
     注意：严禁在本类使用 `self.state` 属性名，以免遮蔽 `tkinter.Tk.state()` 方法。
     """
@@ -46,7 +46,7 @@ class MainWindow(ctk.CTk):
         self.db = db
         self.app_state = AppState(user_settings=UserSettings.load(config.settings_path))
 
-        self.title("SmartTidy · 智能文件整理助手")
+        self.title("SmarTidy · 智能文件整理助手")
         self.geometry("1120x740")
         self.minsize(920, 600)
         ctk.set_appearance_mode(self.app_state.user_settings.appearance_mode)
@@ -63,12 +63,12 @@ class MainWindow(ctk.CTk):
         sidebar = ctk.CTkFrame(
             self,
             width=210,
-            corner_radius=0,
+            corner_radius=theme.RADIUS_CARD,
             fg_color=theme.COLOR_SIDEBAR,
             border_width=1,
             border_color=theme.COLOR_BORDER,
         )
-        sidebar.grid(row=0, column=0, sticky="nsew")
+        sidebar.grid(row=0, column=0, sticky="nsew", padx=(14, 0), pady=14)
         sidebar.grid_propagate(False)
         sidebar.grid_rowconfigure(8, weight=1)
 
@@ -76,7 +76,7 @@ class MainWindow(ctk.CTk):
         brand_box.grid(row=0, column=0, padx=18, pady=(24, 18), sticky="ew")
         ctk.CTkLabel(
             brand_box,
-            text="SmartTidy",
+            text="SmarTidy",
             font=ctk.CTkFont(size=22, weight="bold"),
             text_color=theme.COLOR_TEXT,
         ).pack(anchor="w")
@@ -99,7 +99,7 @@ class MainWindow(ctk.CTk):
                 sidebar,
                 text=text,
                 anchor="w",
-                height=38,
+                height=40,
                 corner_radius=theme.RADIUS_BTN,
                 font=ctk.CTkFont(size=13, weight="bold"),
                 fg_color="transparent",
@@ -132,7 +132,7 @@ class MainWindow(ctk.CTk):
         self.theme_switch.pack(anchor="w")
 
         self.content = ctk.CTkFrame(self, corner_radius=0, fg_color="transparent")
-        self.content.grid(row=0, column=1, sticky="nsew", padx=28, pady=24)
+        self.content.grid(row=0, column=1, sticky="nsew", padx=(20, 24), pady=20)
         self.content.grid_columnconfigure(0, weight=1)
         self.content.grid_rowconfigure(0, weight=1)
 
@@ -148,6 +148,7 @@ class MainWindow(ctk.CTk):
             self.app_state,
             on_generate_plan=self._generate_plan,
             on_execute_plan=self._execute_current_plan,
+            on_bind_library_mapping=self._handle_bind_library_mapping,
             initial_target_dir=settings.last_target_dir,
         )
         self.history_view = HistoryView(
@@ -188,6 +189,8 @@ class MainWindow(ctk.CTk):
             self.theme_switch.deselect()
         self.preview_view.set_mode_value(settings.default_organize_mode)
         self.preview_view.set_cleanup_source_dirs(settings.cleanup_empty_source_dirs)
+        self.preview_view.set_default_preview_view(settings.default_preview_view)
+        self.preview_view.set_default_library_mode(settings.default_library_mode)
 
     def _show_page(self, key: str) -> None:
         self.app_state.active_page = key
@@ -203,6 +206,8 @@ class MainWindow(ctk.CTk):
 
         if key == "history":
             self.history_view.render_batches(self.db.list_batches())
+        elif key == "settings":
+            self.settings_view.refresh_library_mappings_ui()
 
     def _goto_preview_with_auto_plan(self) -> None:
         """从扫描页跳转到预览页；若已扫描且暂无方案，自动触发一次预览生成。"""
@@ -213,9 +218,12 @@ class MainWindow(ctk.CTk):
     # ---------- 后台扫描调度 ----------
     def _start_scan(self, target: Path) -> None:
         self.scan_view.set_scanning(target)
-        include_subdirs = self.app_state.user_settings.include_subdirs
-        detect_duplicates = self.app_state.user_settings.detect_duplicates
-        include_dotfiles = self.app_state.user_settings.include_dotfiles
+        settings = self.app_state.user_settings
+        include_subdirs = settings.include_subdirs
+        detect_duplicates = settings.detect_duplicates
+        include_dotfiles = settings.include_dotfiles
+        excluded_dirs = settings.effective_excluded_dirs()
+        dup_keep_policy = settings.duplicate_keep_policy
 
         def worker() -> None:
             try:
@@ -224,6 +232,8 @@ class MainWindow(ctk.CTk):
                     include_subdirs=include_subdirs,
                     detect_duplicates=detect_duplicates,
                     include_dotfiles=include_dotfiles,
+                    excluded_dirs=excluded_dirs,
+                    duplicate_keep_policy=dup_keep_policy,
                 )
                 self.after(0, lambda r=result: self._on_scan_done(r))
             except Exception as exc:  # noqa: BLE001
@@ -274,6 +284,11 @@ class MainWindow(ctk.CTk):
         active_categories = self.app_state.user_settings.get_active_categories()
         profile_label = str(RULE_PROFILES[self.app_state.user_settings.active_profile]["label"])
         detect_lib_dup = self.app_state.user_settings.detect_duplicates
+        saved_lib_mappings = (
+            self.app_state.user_settings.get_library_mapping(resolved_target)
+            if library_mode
+            else None
+        )
 
         self.preview_view.set_generating(True)
 
@@ -287,6 +302,7 @@ class MainWindow(ctk.CTk):
                         lib_profile,
                         categories=active_categories,
                         detect_library_duplicates=detect_lib_dup,
+                        category_mappings=saved_lib_mappings,
                     )
                     cat_names = "、".join(c.name for c in lib_profile.categories) or "空目录"
                     notice = f"图书馆模式（画像：{profile_label}）· 已识别：{cat_names}"
@@ -342,6 +358,26 @@ class MainWindow(ctk.CTk):
         self.preview_view.set_filter("all")
         self.preview_view.render_preview(notice)
 
+    def _handle_bind_library_mapping(self, pending_category: str, target_dir_name: str) -> None:
+        lib_profile = self.app_state.library_profile
+        if lib_profile is None:
+            return
+        self.app_state.user_settings.set_library_mapping(
+            lib_profile.root_dir,
+            pending_category,
+            target_dir_name,
+        )
+        self.app_state.user_settings.save(self.config.settings_path)
+        count = batch_reassign_category_to_existing_dir(
+            self.app_state.current_plans,
+            lib_profile.root_dir,
+            pending_category,
+            target_dir_name,
+        )
+        self.preview_view.render_preview(
+            f"已将「{pending_category}」共 {count} 项绑定到「{target_dir_name}」并记住（下次自动匹配）"
+        )
+
     def _on_generate_plan_error(self, message: str) -> None:
         if not self.winfo_exists():
             return
@@ -366,6 +402,7 @@ class MainWindow(ctk.CTk):
         plans_snapshot = list(self.app_state.current_plans)
         export_fmt = self.app_state.user_settings.auto_export_format
         cleanup_sources = self.preview_view.should_cleanup_source_dirs()
+        conflict_policy = self.app_state.user_settings.conflict_policy
 
         def on_progress(current: int, total: int, message: str) -> None:
             self.after(
@@ -380,6 +417,7 @@ class MainWindow(ctk.CTk):
                 db=self.db,
                 on_progress=on_progress,
                 cleanup_empty_source_dirs=cleanup_sources,
+                conflict_policy=conflict_policy,
             )
             exported: list[str] = []
             if export_fmt in ("markdown", "both"):

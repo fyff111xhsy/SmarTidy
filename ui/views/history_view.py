@@ -102,7 +102,7 @@ class HistoryView(ctk.CTkFrame):
             card = ctk.CTkFrame(
                 self.history_scroll,
                 fg_color=theme.COLOR_BG,
-                corner_radius=theme.RADIUS_BTN,
+                corner_radius=theme.RADIUS_ROW,
                 border_width=1,
                 border_color=theme.COLOR_BORDER,
             )
@@ -289,7 +289,7 @@ class HistoryView(ctk.CTkFrame):
             row = ctk.CTkFrame(
                 scroll,
                 fg_color=theme.COLOR_BG,
-                corner_radius=theme.RADIUS_BTN,
+                corner_radius=theme.RADIUS_ROW,
                 border_width=1,
                 border_color=theme.COLOR_BORDER,
             )

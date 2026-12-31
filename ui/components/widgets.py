@@ -39,6 +39,25 @@ EXPORT_FORMAT_LABELS: dict[str, str] = {
 }
 EXPORT_LABEL_TO_FORMAT: dict[str, str] = {v: k for k, v in EXPORT_FORMAT_LABELS.items()}
 
+DUPLICATE_KEEP_LABELS: dict[str, str] = {
+    "oldest": "保留最早修改",
+    "newest": "保留最新修改",
+    "shortest_name": "保留最短文件名",
+}
+DUPLICATE_LABEL_TO_KEEP: dict[str, str] = {v: k for k, v in DUPLICATE_KEEP_LABELS.items()}
+
+CONFLICT_POLICY_LABELS: dict[str, str] = {
+    "rename": "自动重命名（如 file (1)）",
+    "skip": "跳过冲突文件（不移动）",
+}
+CONFLICT_LABEL_TO_POLICY: dict[str, str] = {v: k for k, v in CONFLICT_POLICY_LABELS.items()}
+
+PREVIEW_VIEW_LABELS: dict[str, str] = {
+    "list": "列表视图",
+    "grouped": "目录分组视图",
+}
+PREVIEW_LABEL_TO_VIEW: dict[str, str] = {v: k for k, v in PREVIEW_VIEW_LABELS.items()}
+
 
 def open_in_file_manager(path: Path) -> bool:
     """在系统文件管理器中打开指定目录（路径不存在或失败时返回 False）。"""
@@ -78,12 +97,30 @@ def make_badge(
     """创建现代圆角状态徽章（Pill Badge）。"""
     return ctk.CTkLabel(
         parent,
-        text=f" {text} ",
+        text=f"  {text}  ",
         fg_color=bg,
         text_color=fg,
         corner_radius=theme.RADIUS_BADGE,
         font=ctk.CTkFont(size=11, weight="bold"),
-        height=22,
+        height=24,
+    )
+
+
+def make_destination_pill(
+    parent: ctk.CTkBaseClass,
+    text: str,
+    bg: tuple[str, str],
+    fg: tuple[str, str],
+) -> ctk.CTkLabel:
+    """创建醒目的圆角目标目录胶囊标签（用于高亮文件将放入哪个目录）。"""
+    return ctk.CTkLabel(
+        parent,
+        text=f"  {text}  ",
+        fg_color=bg,
+        text_color=fg,
+        corner_radius=theme.RADIUS_PILL,
+        font=ctk.CTkFont(size=12, weight="bold"),
+        height=26,
     )
 
 

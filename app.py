@@ -1,4 +1,4 @@
-"""SmartTidy 桌面应用唯一入口。
+"""SmarTidy 桌面应用唯一入口。
 
 文件作用：
 - 读取环境变量与运行配置（`AppConfig.from_env()`）。

@@ -119,3 +119,54 @@ def reassign_plan_to_existing_dir(
     plan.selected = True
     plan.source = "manual"
     plan.reason = f"手动改派到现有目录「{clean_name}」"
+
+
+def batch_reassign_category_to_existing_dir(
+    plans: list[PlanItem],
+    library_root: Path,
+    pending_category: str,
+    existing_dir_name: str,
+) -> int:
+    """按缺失分类批量将所有待请示项绑定到图书馆现有目录，返回改派条目数。"""
+    clean_pending = pending_category.strip()
+    clean_target = existing_dir_name.strip()
+    if not clean_pending or not clean_target:
+        return 0
+    count = 0
+    for plan in plans:
+        if plan.requires_new_dir and plan.category == clean_pending:
+            reassign_plan_to_existing_dir(plan, library_root, clean_target)
+            plan.reason = f"按映射「{clean_pending} → {clean_target}」归档"
+            count += 1
+    return count
+
+
+def plan_needs_new_dir(
+    plan: PlanItem,
+    dir_exists_cache: dict[Path, bool] | None = None,
+) -> bool:
+    """判断预览条目是否需要新建目标父目录（纯只读判断，不影响执行器审批语义）。"""
+    if plan.requires_new_dir:
+        return True
+    parent = plan.target_path.parent
+    if dir_exists_cache is not None:
+        cached = dir_exists_cache.get(parent)
+        if cached is not None:
+            return not cached
+        exists = parent.exists()
+        dir_exists_cache[parent] = exists
+        return not exists
+    return not parent.exists()
+
+
+def format_target_dir_label(plan: PlanItem, out_root: Path) -> str:
+    """格式化目标父目录的简洁相对路径标签（统一使用正斜杠）。"""
+    parent = plan.target_path.parent
+    try:
+        rel_parent = parent.relative_to(out_root)
+        text = str(rel_parent).replace("\\", "/")
+    except ValueError:
+        return str(parent).replace("\\", "/")
+    if not text or text == ".":
+        return plan.category or out_root.name
+    return text

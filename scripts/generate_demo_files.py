@@ -29,7 +29,7 @@ def generate_demo_workspace(base_dir: Path | None = None) -> Path:
         "课堂录音片段.mp3": b"ID3demo audio",
         "项目资料备份.zip": b"PK\x03\x04demo zip",
         "python_tool_setup.exe": b"MZdemo installer",
-        "data_clean.py": b"print('hello smarttidy')\n",
+        "data_clean.py": b"print('hello smartidy')\n",
         "config_backup.json": b'{"mode": "demo"}\n',
         "无后缀备忘": b"plain note without extension",
         # 重复文件内容完全相同但文件名不同
@@ -73,4 +73,4 @@ if __name__ == "__main__":
     lib_path = generate_demo_library()
     print(f"已生成安全演示目录：{demo_path}")
     print(f"已生成模拟图书馆目录：{lib_path}")
-    print("请在 SmartTidy 中选择 demo_workspace 扫描，并在“预览与执行”页尝试将 demo_library 设为目标目录（开启图书馆模式）。")
+    print("请在 SmarTidy 中选择 demo_workspace 扫描，并在“预览与执行”页尝试将 demo_library 设为目标目录（开启图书馆模式）。")

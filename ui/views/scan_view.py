@@ -55,7 +55,7 @@ class ScanView(ctk.CTkFrame):
         self.dir_entry = ctk.CTkEntry(
             picker_card,
             height=38,
-            corner_radius=theme.RADIUS_BTN,
+            corner_radius=theme.RADIUS_INPUT,
             border_color=theme.COLOR_BORDER,
             placeholder_text="选择需要整理的文件夹（建议先用 demo_workspace 体验）...",
         )
@@ -144,6 +144,7 @@ class ScanView(ctk.CTkFrame):
             detail_head,
             values=["类型分布", "重复文件组", "大文件 Top 5"],
             command=self._on_tab_change,
+            corner_radius=theme.RADIUS_BTN,
             font=ctk.CTkFont(size=12, weight="bold"),
             selected_color=theme.COLOR_PRIMARY,
             selected_hover_color=theme.COLOR_PRIMARY_HOVER,
@@ -281,7 +282,7 @@ class ScanView(ctk.CTkFrame):
             card = ctk.CTkFrame(
                 self.scan_scroll,
                 fg_color=theme.COLOR_BG,
-                corner_radius=theme.RADIUS_BTN,
+                corner_radius=theme.RADIUS_ROW,
                 border_width=1,
                 border_color=theme.COLOR_BORDER,
             )
@@ -347,7 +348,7 @@ class ScanView(ctk.CTkFrame):
             row = ctk.CTkFrame(
                 self.scan_scroll,
                 fg_color=theme.COLOR_BG,
-                corner_radius=theme.RADIUS_BTN,
+                corner_radius=theme.RADIUS_ROW,
                 border_width=1,
                 border_color=theme.COLOR_BORDER,
             )
