@@ -44,7 +44,7 @@ _DIR_PREFIX_RE = re.compile(r"^\s*(?:[\[\(（]\s*\d+\s*[\]\)）]|\d+\s*[_\-\.、
 _OVERLAP_THRESHOLD = 0.65
 
 # 每个一级/二级目录最多采集的代表性样本文件名数量（绝不读文件内容）
-_MAX_SAMPLE_FILES = 3
+_MAX_SAMPLE_FILES = 6
 
 # 严格分离的跨人群画像语义组（确保“视频”与“音频”绝不串台）
 _SEMANTIC_GROUPS: tuple[tuple[str, ...], ...] = (
@@ -322,7 +322,7 @@ def scan_library(library_dir: Path | str) -> LibraryProfile:
     )
 
 
-def _top_extensions(ext_counts: dict[str, int], limit: int = 5) -> list[str]:
+def _top_extensions(ext_counts: dict[str, int], limit: int = 8) -> list[str]:
     ranked = sorted(ext_counts.items(), key=lambda kv: (-kv[1], kv[0]))
     return [ext for ext, _ in ranked[:limit]]
 
@@ -330,20 +330,21 @@ def _top_extensions(ext_counts: dict[str, int], limit: int = 5) -> list[str]:
 def build_library_ai_catalog(
     profile: LibraryProfile,
 ) -> tuple[list[str], list[dict[str, object]]]:
-    """构建图书馆真实 1~2 级路径白名单及紧凑 AI 语义摘要（含扩展名与样本文件名）。"""
+    """构建图书馆真实 1~2 级路径白名单及紧凑 AI 语义摘要（含扩展名、样本文件名与子目录提示）。"""
     allowed_set: set[str] = set()
     catalog: list[dict[str, object]] = []
 
     for cat in profile.categories:
         allowed_set.add(cat.name)
-        catalog.append(
-            {
-                "path": cat.name,
-                "top_exts": _top_extensions(cat.extension_counts),
-                "samples": list(cat.sample_files[:_MAX_SAMPLE_FILES]),
-                "total_files": cat.total_files,
-            }
-        )
+        top_entry: dict[str, object] = {
+            "path": cat.name,
+            "top_exts": _top_extensions(cat.extension_counts),
+            "samples": list(cat.sample_files[:_MAX_SAMPLE_FILES]),
+            "total_files": cat.total_files,
+        }
+        if cat.subcategories:
+            top_entry["has_subdirs"] = True
+        catalog.append(top_entry)
         for sub in cat.subcategories:
             rel_path = f"{cat.name}/{sub.name}"
             allowed_set.add(rel_path)

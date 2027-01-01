@@ -138,9 +138,9 @@ class AppConfig:
         data_dir.mkdir(parents=True, exist_ok=True)
 
         try:
-            timeout = float(os.getenv("AI_TIMEOUT_SECONDS", "15"))
+            timeout = float(os.getenv("AI_TIMEOUT_SECONDS", "30"))
         except ValueError:
-            timeout = 15.0
+            timeout = 30.0
 
         return cls(
             mock_mode=mock_mode,

@@ -76,9 +76,18 @@ def test_scan_library_samples_and_ai_catalog(tmp_path: Path) -> None:
     invoices.mkdir(parents=True)
     vault.mkdir(parents=True)
 
-    # 隐藏文件应被跳过；发票目录 5 个文件应稳定排序后只取前 3 个样本
+    # 隐藏文件应被跳过；发票目录 8 个文件应稳定排序后最多取前 6 个样本
     (invoices / ".hidden.pdf").write_bytes(b"h")
-    for fname in ("z_invoice.pdf", "b_invoice.ofd", "a_invoice.pdf", "c_invoice.pdf", "d_invoice.pdf"):
+    for fname in (
+        "z_invoice.pdf",
+        "b_invoice.ofd",
+        "a_invoice.pdf",
+        "c_invoice.pdf",
+        "d_invoice.pdf",
+        "e_invoice.pdf",
+        "f_invoice.pdf",
+        "g_invoice.pdf",
+    ):
         (invoices / fname).write_bytes(b"x")
 
     # 一级目录无直接文件，样本应从二级子目录补齐
@@ -88,21 +97,27 @@ def test_scan_library_samples_and_ai_catalog(tmp_path: Path) -> None:
     profile = scan_library(lib)
     by_name = {c.name: c for c in profile.categories}
 
-    assert by_name["01_文档资料"].sample_files == ["a_invoice.pdf", "b_invoice.ofd", "c_invoice.pdf"]
-    assert by_name["01_文档资料"].subcategories[0].sample_files == [
+    expected_samples = [
         "a_invoice.pdf",
         "b_invoice.ofd",
         "c_invoice.pdf",
+        "d_invoice.pdf",
+        "e_invoice.pdf",
+        "f_invoice.pdf",
     ]
+    assert by_name["01_文档资料"].sample_files == expected_samples
+    assert by_name["01_文档资料"].subcategories[0].sample_files == expected_samples
     assert by_name["百宝箱"].sample_files == ["水电账单.xlsx", "租房合同.docx"]
 
     allowed, catalog = build_library_ai_catalog(profile)
     assert allowed == ["01_文档资料", "01_文档资料/发票", "百宝箱"]
     cat_map = {entry["path"]: entry for entry in catalog}
+    assert cat_map["01_文档资料"]["has_subdirs"] is True
     assert cat_map["01_文档资料/发票"]["top_exts"] == [".pdf", ".ofd"]
-    assert cat_map["01_文档资料/发票"]["samples"] == ["a_invoice.pdf", "b_invoice.ofd", "c_invoice.pdf"]
-    assert cat_map["01_文档资料/发票"]["total_files"] == 5
+    assert cat_map["01_文档资料/发票"]["samples"] == expected_samples
+    assert cat_map["01_文档资料/发票"]["total_files"] == 8
     assert cat_map["百宝箱"]["samples"] == ["水电账单.xlsx", "租房合同.docx"]
+    assert "has_subdirs" not in cat_map["百宝箱"]
 
 
 def test_history_db_ai_cache_crud_and_clear(tmp_path: Path) -> None:
