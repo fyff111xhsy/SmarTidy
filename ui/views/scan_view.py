@@ -43,8 +43,8 @@ class ScanView(ctk.CTkFrame):
     def _build_ui(self, initial_dir: str) -> None:
         header = build_page_header(
             self,
-            "扫描与目录体检",
-            "先只读分析文件夹组成、重复文件与大文件占用，不会修改任何数据。",
+            "扫描与体检",
+            "先快速分析文件夹里的文件类型、重复文件和大文件，不会改动任何文件。",
         )
         header.grid(row=0, column=0, sticky="ew", pady=(0, 14))
 
@@ -57,7 +57,7 @@ class ScanView(ctk.CTkFrame):
             height=38,
             corner_radius=theme.RADIUS_INPUT,
             border_color=theme.COLOR_BORDER,
-            placeholder_text="选择需要整理的文件夹（建议先用 demo_workspace 体验）...",
+            placeholder_text="选择要整理的文件夹（例如：下载、桌面或任意资料夹）...",
         )
         self.dir_entry.grid(row=0, column=0, padx=(14, 8), pady=14, sticky="ew")
         if initial_dir:
@@ -65,8 +65,8 @@ class ScanView(ctk.CTkFrame):
 
         ctk.CTkButton(
             picker_card,
-            text="浏览目录",
-            width=88,
+            text="选择文件夹",
+            width=96,
             height=38,
             corner_radius=theme.RADIUS_BTN,
             fg_color=theme.COLOR_SURFACE_MUTED,
@@ -77,8 +77,8 @@ class ScanView(ctk.CTkFrame):
 
         ctk.CTkButton(
             picker_card,
-            text="打开目录",
-            width=84,
+            text="打开文件夹",
+            width=92,
             height=38,
             corner_radius=theme.RADIUS_BTN,
             fg_color="transparent",
@@ -110,7 +110,7 @@ class ScanView(ctk.CTkFrame):
             ("files", "文件总数", "—"),
             ("size", "总占用空间", "—"),
             ("dup_groups", "重复文件组", "—"),
-            ("reclaim", "可隔离冗余", "—"),
+            ("reclaim", "重复可省空间", "—"),
         ]
         for col, (key, title, initial) in enumerate(kpis):
             kpi_row.grid_columnconfigure(col, weight=1)
@@ -167,10 +167,10 @@ class ScanView(ctk.CTkFrame):
         self.scan_scroll = ctk.CTkScrollableFrame(detail_card, fg_color="transparent")
         self.scan_scroll.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
         self.scan_scroll.grid_columnconfigure(1, weight=1)
-        self.show_empty("尚未扫描目录。点击上方「浏览目录」选择一个测试文件夹开始分析。")
+        self.show_empty("还没有扫描文件夹。点击上方「选择文件夹」选择一个文件夹开始分析。")
 
     def _choose_dir(self) -> None:
-        chosen = filedialog.askdirectory(title="选择待整理目录")
+        chosen = filedialog.askdirectory(title="选择要整理的文件夹")
         if chosen:
             self.dir_entry.delete(0, "end")
             self.dir_entry.insert(0, chosen)
@@ -181,7 +181,7 @@ class ScanView(ctk.CTkFrame):
             messagebox.showwarning("提示", "请先选择一个文件夹。")
             return
         if not open_in_file_manager(Path(raw_path)):
-            messagebox.showerror("无法打开", f"目录不存在或无法打开：{raw_path}")
+            messagebox.showerror("无法打开", f"文件夹不存在或无法打开：{raw_path}")
 
     def _trigger_scan(self) -> None:
         raw_path = self.dir_entry.get().strip()
@@ -197,7 +197,7 @@ class ScanView(ctk.CTkFrame):
 
     def set_scanning(self, target: Path) -> None:
         self.scan_btn.configure(state="disabled", text="扫描中...")
-        self.show_empty(f"正在后台扫描：{target} ...")
+        self.show_empty(f"正在扫描：{target} ...")
 
     def show_empty(self, message: str) -> None:
         for w in self.scan_scroll.winfo_children():
@@ -240,7 +240,7 @@ class ScanView(ctk.CTkFrame):
 
     def _render_extensions_tab(self, result: ScanResult) -> None:
         if not result.extension_counts:
-            self.show_empty("该目录为空或未发现可整理的文件。")
+            self.show_empty("这个文件夹是空的，或没有发现可整理的文件。")
             return
 
         max_count = max(result.extension_counts.values())
@@ -306,9 +306,9 @@ class ScanView(ctk.CTkFrame):
                 except ValueError:
                     rel_path = item.path
                 if item.is_duplicate_extra:
-                    tag_bg, tag_fg, tag_text = theme.BADGE_WARN_BG, theme.BADGE_WARN_FG, "待隔离"
+                    tag_bg, tag_fg, tag_text = theme.BADGE_WARN_BG, theme.BADGE_WARN_FG, "重复待整理"
                 else:
-                    tag_bg, tag_fg, tag_text = theme.BADGE_MATCH_BG, theme.BADGE_MATCH_FG, "保留"
+                    tag_bg, tag_fg, tag_text = theme.BADGE_MATCH_BG, theme.BADGE_MATCH_FG, "保留原件"
 
                 make_badge(card, tag_text, tag_bg, tag_fg).grid(
                     row=item_idx, column=0, padx=(12, 6), pady=3, sticky="w"
@@ -334,7 +334,7 @@ class ScanView(ctk.CTkFrame):
 
     def _render_large_files_tab(self, result: ScanResult) -> None:
         if not result.files:
-            self.show_empty("该目录为空或未发现可整理的文件。")
+            self.show_empty("这个文件夹是空的，或没有发现可整理的文件。")
             return
 
         top_files = sorted(result.files, key=lambda f: f.size_bytes, reverse=True)[:5]

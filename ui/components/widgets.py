@@ -17,10 +17,10 @@ import customtkinter as ctk
 from ui import theme
 
 ORGANIZE_MODE_LABELS: dict[str, str] = {
-    "type": "按类型（一级）",
-    "type_sub": "按类型（二级细分）",
-    "month": "按年月归档",
-    "hybrid": "类型+年月混合",
+    "type": "按文件类型",
+    "type_sub": "按文件类型（细分）",
+    "month": "按修改年月",
+    "hybrid": "类型 + 年月",
 }
 ORGANIZE_LABEL_TO_MODE: dict[str, str] = {v: k for k, v in ORGANIZE_MODE_LABELS.items()}
 
@@ -32,36 +32,36 @@ APPEARANCE_LABELS: dict[str, str] = {
 APPEARANCE_LABEL_TO_MODE: dict[str, str] = {v: k for k, v in APPEARANCE_LABELS.items()}
 
 EXPORT_FORMAT_LABELS: dict[str, str] = {
-    "markdown": "Markdown",
-    "csv": "CSV",
-    "both": "Markdown + CSV",
+    "markdown": "Markdown 报告",
+    "csv": "表格 (CSV)",
+    "both": "报告 + 表格",
     "none": "不自动导出",
 }
 EXPORT_LABEL_TO_FORMAT: dict[str, str] = {v: k for k, v in EXPORT_FORMAT_LABELS.items()}
 
 DUPLICATE_KEEP_LABELS: dict[str, str] = {
-    "oldest": "保留最早修改",
-    "newest": "保留最新修改",
-    "shortest_name": "保留最短文件名",
+    "oldest": "保留最早版本",
+    "newest": "保留最新版本",
+    "shortest_name": "保留文件名最短的",
 }
 DUPLICATE_LABEL_TO_KEEP: dict[str, str] = {v: k for k, v in DUPLICATE_KEEP_LABELS.items()}
 
 CONFLICT_POLICY_LABELS: dict[str, str] = {
-    "rename": "自动重命名（如 file (1)）",
-    "skip": "跳过冲突文件（不移动）",
+    "rename": "自动编号重命名（如 文件 (1)）",
+    "skip": "跳过同名文件（不移动）",
 }
 CONFLICT_LABEL_TO_POLICY: dict[str, str] = {v: k for k, v in CONFLICT_POLICY_LABELS.items()}
 
 PREVIEW_VIEW_LABELS: dict[str, str] = {
     "list": "列表视图",
-    "grouped": "目录分组视图",
+    "grouped": "按文件夹分组",
 }
 PREVIEW_LABEL_TO_VIEW: dict[str, str] = {v: k for k, v in PREVIEW_VIEW_LABELS.items()}
 
 AI_SCOPE_LABELS: dict[str, str] = {
-    "off": "AI：关闭（纯本地）",
-    "smart": "AI：智能补全（省流量）",
-    "full": "AI：全量语义整理",
+    "off": "AI：关闭（仅按规则）",
+    "smart": "AI：智能补全（仅处理难分类）",
+    "full": "AI：全量智能整理",
 }
 AI_LABEL_TO_SCOPE: dict[str, str] = {v: k for k, v in AI_SCOPE_LABELS.items()}
 

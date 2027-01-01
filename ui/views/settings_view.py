@@ -82,12 +82,12 @@ class SettingsView(ctk.CTkFrame):
         build_page_header(
             self,
             "规则与偏好设置",
-            "按功能分组配置扫描安全策略、人群分类规则、图书馆记忆映射与配置备份。",
+            "按你的使用习惯自定义整理方式、安全选项、目录对应记忆与 AI 服务。",
         ).grid(row=0, column=0, sticky="ew", pady=(0, 12))
 
         self.tab_selector = ctk.CTkSegmentedButton(
             self,
-            values=["常规与安全", "人群与规则", "图书馆映射", "配置与环境"],
+            values=["常规与安全", "分类方案", "目录对应记忆", "AI 与高级设置"],
             command=self._on_tab_change,
             height=34,
             corner_radius=theme.RADIUS_BTN,
@@ -100,9 +100,9 @@ class SettingsView(ctk.CTkFrame):
 
         self.tab_frames: dict[str, ctk.CTkScrollableFrame] = {
             "常规与安全": self._build_general_tab(),
-            "人群与规则": self._build_rules_tab(),
-            "图书馆映射": self._build_mappings_tab(),
-            "配置与环境": self._build_env_tab(),
+            "分类方案": self._build_rules_tab(),
+            "目录对应记忆": self._build_mappings_tab(),
+            "AI 与高级设置": self._build_env_tab(),
         }
         self._show_tab("常规与安全")
 
@@ -114,9 +114,9 @@ class SettingsView(ctk.CTkFrame):
         for frame in self.tab_frames.values():
             frame.grid_forget()
         self.tab_frames[name].grid(row=2, column=0, sticky="nsew")
-        if name == "图书馆映射":
+        if name == "目录对应记忆":
             self.refresh_library_mappings_ui()
-        elif name == "配置与环境":
+        elif name == "AI 与高级设置":
             self.refresh_env_tab_ui()
 
     # =========================================================================
@@ -128,22 +128,22 @@ class SettingsView(ctk.CTkFrame):
 
         settings = self.app_state.user_settings
         self.pref_appearance_var = ctk.StringVar(
-            value=APPEARANCE_LABELS.get(settings.appearance_mode, "跟随系统")
+            value=APPEARANCE_LABELS.get(settings.appearance_mode, APPEARANCE_LABELS["System"])
         )
         self.pref_mode_var = ctk.StringVar(
-            value=ORGANIZE_MODE_LABELS.get(settings.default_organize_mode, "按类型（一级）")
+            value=ORGANIZE_MODE_LABELS.get(settings.default_organize_mode, ORGANIZE_MODE_LABELS["type"])
         )
         self.pref_preview_view_var = ctk.StringVar(
-            value=PREVIEW_VIEW_LABELS.get(settings.default_preview_view, "列表视图")
+            value=PREVIEW_VIEW_LABELS.get(settings.default_preview_view, PREVIEW_VIEW_LABELS["list"])
         )
         self.pref_export_var = ctk.StringVar(
-            value=EXPORT_FORMAT_LABELS.get(settings.auto_export_format, "Markdown")
+            value=EXPORT_FORMAT_LABELS.get(settings.auto_export_format, EXPORT_FORMAT_LABELS["markdown"])
         )
         self.pref_dup_policy_var = ctk.StringVar(
-            value=DUPLICATE_KEEP_LABELS.get(settings.duplicate_keep_policy, "保留最早修改")
+            value=DUPLICATE_KEEP_LABELS.get(settings.duplicate_keep_policy, DUPLICATE_KEEP_LABELS["oldest"])
         )
         self.pref_conflict_policy_var = ctk.StringVar(
-            value=CONFLICT_POLICY_LABELS.get(settings.conflict_policy, "自动重命名（如 file (1)）")
+            value=CONFLICT_POLICY_LABELS.get(settings.conflict_policy, CONFLICT_POLICY_LABELS["rename"])
         )
         self.pref_subdirs_var = ctk.BooleanVar(value=settings.include_subdirs)
         self.pref_dup_var = ctk.BooleanVar(value=settings.detect_duplicates)
@@ -211,7 +211,7 @@ class SettingsView(ctk.CTkFrame):
 
         ctk.CTkCheckBox(
             ui_card,
-            text="启动时默认勾选「图书馆模式」",
+            text="启动时默认勾选「按已有分类归档」",
             variable=self.pref_default_lib_var,
             corner_radius=theme.RADIUS_CHECKBOX,
             font=ctk.CTkFont(size=12),
@@ -268,14 +268,14 @@ class SettingsView(ctk.CTkFrame):
 
         ctk.CTkCheckBox(
             safety_card,
-            text="扫描点开头配置文件（如 .gitignore）",
+            text="包含以“.”开头的隐藏配置文件（如 .gitignore）",
             variable=self.pref_dotfiles_var,
             corner_radius=theme.RADIUS_CHECKBOX,
             font=ctk.CTkFont(size=12),
         ).grid(row=3, column=0, columnspan=2, padx=16, pady=6, sticky="w")
         ctk.CTkCheckBox(
             safety_card,
-            text="移动后清理变空的源子目录（默认关闭）",
+            text="整理后自动删除变空的原文件夹（默认关闭）",
             variable=self.pref_cleanup_var,
             corner_radius=theme.RADIUS_CHECKBOX,
             font=ctk.CTkFont(size=12),
@@ -284,7 +284,7 @@ class SettingsView(ctk.CTkFrame):
         # 自定义忽略目录
         ctk.CTkLabel(
             safety_card,
-            text="自定义忽略目录（空格或逗号分隔）：",
+            text="扫描时跳过以下文件夹（空格或逗号分隔）：",
             font=ctk.CTkFont(size=12),
             text_color=theme.COLOR_TEXT_SECONDARY,
         ).grid(row=4, column=0, columnspan=4, padx=16, pady=(10, 4), sticky="w")
@@ -292,7 +292,7 @@ class SettingsView(ctk.CTkFrame):
             safety_card,
             height=32,
             corner_radius=theme.RADIUS_INPUT,
-            placeholder_text="例如：重要备份 个人隐私 归档项目（扫描时自动跳过这些文件夹）",
+            placeholder_text="例如：重要备份 个人隐私 归档项目（扫描时会自动跳过）",
         )
         self.pref_excluded_entry.grid(row=5, column=0, columnspan=4, padx=16, pady=(0, 4), sticky="ew")
         if settings.custom_excluded_dirs:
@@ -301,7 +301,7 @@ class SettingsView(ctk.CTkFrame):
         builtin_str = "、".join(sorted(DEFAULT_EXCLUDED_DIRS))
         ctk.CTkLabel(
             safety_card,
-            text=f"内置始终忽略：{builtin_str}",
+            text=f"系统默认跳过的技术文件夹：{builtin_str}",
             font=ctk.CTkFont(size=11),
             text_color=theme.COLOR_TEXT_MUTED,
         ).grid(row=6, column=0, columnspan=4, padx=16, pady=(0, 12), sticky="w")
@@ -310,8 +310,8 @@ class SettingsView(ctk.CTkFrame):
         btn_row.grid(row=2, column=0, sticky="ew", pady=(0, 8))
         ctk.CTkButton(
             btn_row,
-            text="保存常规与安全设置",
-            width=142,
+            text="保存设置",
+            width=120,
             height=34,
             corner_radius=theme.RADIUS_BTN,
             fg_color=theme.COLOR_PRIMARY,
@@ -347,11 +347,11 @@ class SettingsView(ctk.CTkFrame):
         p_head = ctk.CTkFrame(profile_card, fg_color="transparent")
         p_head.grid(row=0, column=0, sticky="ew", padx=16, pady=(14, 8))
         ctk.CTkLabel(
-            p_head, text="人群画像分类预设", font=ctk.CTkFont(size=14, weight="bold"), text_color=theme.COLOR_TEXT
+            p_head, text="常用场景分类预设", font=ctk.CTkFont(size=14, weight="bold"), text_color=theme.COLOR_TEXT
         ).pack(side="left")
         ctk.CTkButton(
             p_head,
-            text="复制当前预设到自定义区 →",
+            text="复制当前方案并自定义 →",
             height=28,
             corner_radius=theme.RADIUS_BADGE,
             fg_color=theme.NAV_ACTIVE_BG,
@@ -395,7 +395,7 @@ class SettingsView(ctk.CTkFrame):
 
         ctk.CTkLabel(
             rules_card,
-            text="当前分类规则预览与自定义编辑",
+            text="当前分类规则与自定义编辑",
             font=ctk.CTkFont(size=14, weight="bold"),
             text_color=theme.COLOR_TEXT,
         ).grid(row=0, column=0, padx=16, pady=(14, 8), sticky="w")
@@ -412,7 +412,7 @@ class SettingsView(ctk.CTkFrame):
             editor,
             height=32,
             corner_radius=theme.RADIUS_INPUT,
-            placeholder_text="扩展名（空格或逗号分隔），如：pdf ofd xlsx",
+            placeholder_text="文件后缀（空格或逗号分隔），如：pdf ofd xlsx",
         )
         self.custom_ext_entry.grid(row=0, column=1, padx=4, pady=10, sticky="ew")
         ctk.CTkButton(
@@ -447,14 +447,14 @@ class SettingsView(ctk.CTkFrame):
 
         ctk.CTkLabel(
             head,
-            text="在「预览与执行」顶部审批栏绑定过的规则映射会自动保存在这里，下次整理同一图书馆自动生效。",
+            text="在「预览与整理」中记住的“分类 → 文件夹”对应关系会保存在这里，下次整理同一文件夹时自动生效。",
             anchor="w",
             font=ctk.CTkFont(size=12),
             text_color=theme.COLOR_TEXT_SECONDARY,
         ).grid(row=0, column=0, sticky="w")
         ctk.CTkButton(
             head,
-            text="清空全部映射",
+            text="清空全部记忆",
             width=108,
             height=30,
             corner_radius=theme.RADIUS_BADGE,
@@ -482,39 +482,39 @@ class SettingsView(ctk.CTkFrame):
         settings = self.app_state.user_settings
         self.env_mock_var = ctk.BooleanVar(value=self.config.mock_mode)
         self.env_ai_scope_var = ctk.StringVar(
-            value=AI_SCOPE_LABELS.get(settings.ai_scope, "AI：智能补全（省流量）")
+            value=AI_SCOPE_LABELS.get(settings.ai_scope, AI_SCOPE_LABELS["smart"])
         )
         self.env_cache_var = ctk.BooleanVar(value=settings.ai_enable_cache)
 
-        # ---- 卡片 4A：AI API 与智能整理设置（热生效 · 写入 .env）----
+        # ---- 卡片 4A：AI 服务连接与智能整理（保存即生效）----
         env_card = build_surface_card(scroll)
         env_card.grid(row=0, column=0, sticky="ew", pady=(0, 14))
         env_card.grid_columnconfigure(1, weight=1)
 
         ctk.CTkLabel(
             env_card,
-            text="AI API 与智能整理设置（保存即热生效，写入本地 .env）",
+            text="AI 服务连接与智能整理（保存后立即生效）",
             font=ctk.CTkFont(size=14, weight="bold"),
             text_color=theme.COLOR_TEXT,
         ).grid(row=0, column=0, columnspan=3, padx=16, pady=(14, 8), sticky="w")
 
         ctk.CTkCheckBox(
             env_card,
-            text="离线 Mock 模式（开启后零网络请求，自动启用离线文件名语义模拟）",
+            text="仅在本地运行（不联网，内置基础智能识别）",
             variable=self.env_mock_var,
             corner_radius=theme.RADIUS_CHECKBOX,
             font=ctk.CTkFont(size=12),
         ).grid(row=1, column=0, columnspan=3, padx=16, pady=(0, 8), sticky="w")
 
         ctk.CTkLabel(
-            env_card, text="AI API Key", font=ctk.CTkFont(size=12), text_color=theme.COLOR_TEXT_SECONDARY
+            env_card, text="API 密钥 (Key)", font=ctk.CTkFont(size=12), text_color=theme.COLOR_TEXT_SECONDARY
         ).grid(row=2, column=0, padx=(16, 10), pady=5, sticky="w")
         self.env_key_entry = ctk.CTkEntry(
             env_card,
             height=32,
             corner_radius=theme.RADIUS_INPUT,
             show="•",
-            placeholder_text="填入 OpenAI / DeepSeek 兼容 API Key（仅存本地 .env）",
+            placeholder_text="填写 AI 服务商提供的 API Key（支持 DeepSeek / OpenAI / 通义等兼容接口）",
         )
         self.env_key_entry.grid(row=2, column=1, padx=4, pady=5, sticky="ew")
         if self.config.ai_api_key:
@@ -534,7 +534,7 @@ class SettingsView(ctk.CTkFrame):
         self.env_key_toggle_btn.grid(row=2, column=2, padx=(4, 16), pady=5)
 
         ctk.CTkLabel(
-            env_card, text="AI API 地址", font=ctk.CTkFont(size=12), text_color=theme.COLOR_TEXT_SECONDARY
+            env_card, text="服务地址 (Base URL)", font=ctk.CTkFont(size=12), text_color=theme.COLOR_TEXT_SECONDARY
         ).grid(row=3, column=0, padx=(16, 10), pady=5, sticky="w")
         self.env_url_entry = ctk.CTkEntry(
             env_card,
@@ -571,7 +571,7 @@ class SettingsView(ctk.CTkFrame):
         self.env_timeout_entry.insert(0, str(int(t_val)) if float(t_val).is_integer() else f"{t_val:g}")
 
         ctk.CTkLabel(
-            tune_row, text="低置信度阈值", font=ctk.CTkFont(size=12), text_color=theme.COLOR_TEXT_SECONDARY
+            tune_row, text="把握度提醒线", font=ctk.CTkFont(size=12), text_color=theme.COLOR_TEXT_SECONDARY
         ).pack(side="left", padx=(0, 6))
         self.env_threshold_entry = ctk.CTkEntry(
             tune_row, width=68, height=30, corner_radius=theme.RADIUS_INPUT
@@ -580,20 +580,20 @@ class SettingsView(ctk.CTkFrame):
         self.env_threshold_entry.insert(0, f"{settings.ai_confidence_threshold:.2f}")
 
         ctk.CTkLabel(
-            tune_row, text="默认策略", font=ctk.CTkFont(size=12), text_color=theme.COLOR_TEXT_SECONDARY
+            tune_row, text="默认 AI 策略", font=ctk.CTkFont(size=12), text_color=theme.COLOR_TEXT_SECONDARY
         ).pack(side="left", padx=(0, 6))
         ctk.CTkOptionMenu(
             tune_row,
             variable=self.env_ai_scope_var,
             values=list(AI_SCOPE_LABELS.values()),
-            width=182,
+            width=216,
             height=30,
             corner_radius=theme.RADIUS_BTN,
         ).pack(side="left", padx=(0, 14))
 
         ctk.CTkCheckBox(
             tune_row,
-            text="启用本地 AI 缓存",
+            text="启用本地识别缓存",
             variable=self.env_cache_var,
             corner_radius=theme.RADIUS_CHECKBOX,
             font=ctk.CTkFont(size=12),
@@ -603,8 +603,8 @@ class SettingsView(ctk.CTkFrame):
         act_row.grid(row=6, column=0, columnspan=3, sticky="w", padx=16, pady=(6, 4))
         ctk.CTkButton(
             act_row,
-            text="保存 AI 与环境配置",
-            width=142,
+            text="保存 AI 设置",
+            width=124,
             height=34,
             corner_radius=theme.RADIUS_BTN,
             fg_color=theme.COLOR_PRIMARY,
@@ -615,8 +615,8 @@ class SettingsView(ctk.CTkFrame):
 
         self.test_conn_btn = ctk.CTkButton(
             act_row,
-            text="测试 AI 连接",
-            width=112,
+            text="测试连接",
+            width=96,
             height=34,
             corner_radius=theme.RADIUS_BTN,
             fg_color=theme.NAV_ACTIVE_BG,
@@ -629,8 +629,8 @@ class SettingsView(ctk.CTkFrame):
 
         self.clear_cache_btn = ctk.CTkButton(
             act_row,
-            text="清空 AI 缓存",
-            width=106,
+            text="清除识别缓存",
+            width=108,
             height=34,
             corner_radius=theme.RADIUS_BTN,
             fg_color=theme.BADGE_ERROR_BG,
@@ -660,25 +660,25 @@ class SettingsView(ctk.CTkFrame):
 
         ctk.CTkLabel(
             env_card,
-            text="隐私说明：仅发送文件名、扩展名与目录名等元信息，绝不读取或上传任何文件内容；.env 已加入 .gitignore。",
+            text="隐私承诺：仅发送文件名和文件夹名用于判断归类，绝不读取或上传任何文件内容；密钥仅保存在本机。",
             font=ctk.CTkFont(size=11),
             text_color=theme.COLOR_TEXT_MUTED,
         ).grid(row=8, column=0, columnspan=3, padx=16, pady=(2, 14), sticky="w")
 
-        # ---- 卡片 4B：配置备份与本地路径 ----
+        # ---- 卡片 4B：备份设置与本地数据 ----
         backup_card = build_surface_card(scroll)
         backup_card.grid(row=1, column=0, sticky="ew")
         backup_card.grid_columnconfigure(1, weight=1)
 
         ctk.CTkLabel(
             backup_card,
-            text="配置备份与本地路径",
+            text="备份设置与本地数据",
             font=ctk.CTkFont(size=14, weight="bold"),
             text_color=theme.COLOR_TEXT,
         ).grid(row=0, column=0, columnspan=2, padx=16, pady=(14, 6), sticky="w")
         ctk.CTkLabel(
             backup_card,
-            text="可将自定义规则、忽略目录、偏好设置与图书馆映射导出为 JSON，方便备份或迁移到新电脑。",
+            text="可将你的分类方案、跳过文件夹、目录对应记忆和偏好设置导出为备份文件，方便迁移到新电脑。",
             font=ctk.CTkFont(size=12),
             text_color=theme.COLOR_TEXT_SECONDARY,
         ).grid(row=1, column=0, columnspan=2, padx=16, pady=(0, 10), sticky="w")
@@ -687,7 +687,7 @@ class SettingsView(ctk.CTkFrame):
         b_row.grid(row=2, column=0, columnspan=2, sticky="w", padx=16, pady=(0, 10))
         ctk.CTkButton(
             b_row,
-            text="导出配置 JSON",
+            text="备份我的设置",
             width=120,
             height=32,
             corner_radius=theme.RADIUS_BTN,
@@ -698,7 +698,7 @@ class SettingsView(ctk.CTkFrame):
         ).pack(side="left", padx=(0, 8))
         ctk.CTkButton(
             b_row,
-            text="导入配置 JSON",
+            text="恢复备份设置",
             width=120,
             height=32,
             corner_radius=theme.RADIUS_BTN,
@@ -710,8 +710,8 @@ class SettingsView(ctk.CTkFrame):
         ).pack(side="left", padx=(0, 8))
         ctk.CTkButton(
             b_row,
-            text="打开本地数据目录",
-            width=132,
+            text="打开数据文件夹",
+            width=124,
             height=32,
             corner_radius=theme.RADIUS_BTN,
             fg_color=theme.COLOR_SURFACE_MUTED,
@@ -721,7 +721,7 @@ class SettingsView(ctk.CTkFrame):
         ).pack(side="left")
 
         path_rows = [
-            ("本地数据库", str(self.config.db_path)),
+            ("历史记录文件", str(self.config.db_path)),
             ("偏好设置文件", str(self.config.settings_path)),
         ]
         for idx, (label, val) in enumerate(path_rows, start=3):
@@ -746,7 +746,7 @@ class SettingsView(ctk.CTkFrame):
         count = self._get_ai_cache_count() if self._get_ai_cache_count is not None else 0
         self.cache_count_label.configure(text=f"当前缓存：{count} 条")
         settings = self.app_state.user_settings
-        self.env_ai_scope_var.set(AI_SCOPE_LABELS.get(settings.ai_scope, "AI：智能补全（省流量）"))
+        self.env_ai_scope_var.set(AI_SCOPE_LABELS.get(settings.ai_scope, AI_SCOPE_LABELS["smart"]))
         self.env_cache_var.set(settings.ai_enable_cache)
         self.env_threshold_entry.delete(0, "end")
         self.env_threshold_entry.insert(0, f"{settings.ai_confidence_threshold:.2f}")
@@ -766,10 +766,10 @@ class SettingsView(ctk.CTkFrame):
         try:
             threshold = float(raw_threshold)
         except ValueError:
-            messagebox.showerror("参数无效", "低置信度阈值必须是 0.30 到 0.95 之间的数字。")
+            messagebox.showerror("参数无效", "把握度提醒线必须是 0.30 到 0.95 之间的数字。")
             return
         if not (0.3 <= threshold <= 0.95):
-            messagebox.showerror("参数无效", "低置信度阈值需在 0.30 ~ 0.95 之间。")
+            messagebox.showerror("参数无效", "把握度提醒线需在 0.30 ~ 0.95 之间。")
             return
 
         save_env_config(
@@ -792,10 +792,10 @@ class SettingsView(ctk.CTkFrame):
             self._on_env_config_saved()
         self._on_settings_changed()
         self.conn_status_label.configure(
-            text="已保存并热生效（无需重启软件）。",
+            text="已保存并立即生效（无需重启软件）。",
             text_color=theme.BADGE_MATCH_FG,
         )
-        messagebox.showinfo("已保存", "AI 与环境配置已写入本地 .env 并立即生效。")
+        messagebox.showinfo("已保存", "AI 设置已保存并立即生效。")
 
     def _trigger_test_connection(self) -> None:
         if self._on_test_ai_connection is None:
@@ -815,14 +815,14 @@ class SettingsView(ctk.CTkFrame):
         )
         self.test_conn_btn.configure(state="disabled", text="测试中...")
         self.conn_status_label.configure(
-            text="正在探测 AI API 连通性，请稍候...",
+            text="正在测试 AI 连接，请稍候...",
             text_color=theme.COLOR_TEXT_SECONDARY,
         )
 
         def on_done(result: ConnectionTestResult) -> None:
             if not self.winfo_exists():
                 return
-            self.test_conn_btn.configure(state="normal", text="测试 AI 连接")
+            self.test_conn_btn.configure(state="normal", text="测试连接")
             color = theme.BADGE_MATCH_FG if result.ok else theme.BADGE_ERROR_FG
             self.conn_status_label.configure(text=result.message, text_color=color)
 
@@ -831,26 +831,29 @@ class SettingsView(ctk.CTkFrame):
     def _trigger_clear_ai_cache(self) -> None:
         if self._on_clear_ai_cache is None:
             return
-        if not messagebox.askyesno("清空 AI 缓存", "确定清空本地 SQLite 中的 AI 分类缓存吗？\n（不影响任何历史整理记录与磁盘文件）"):
+        if not messagebox.askyesno(
+            "清除识别缓存",
+            "确定清除本地保存的 AI 识别缓存吗？\n（不会影响任何历史整理记录和你的文件）",
+        ):
             return
         cleared = self._on_clear_ai_cache()
         self.refresh_env_tab_ui()
-        messagebox.showinfo("已清空", f"已清空 {cleared} 条 AI 分类缓存。")
+        messagebox.showinfo("已清除", f"已清除 {cleared} 条 AI 识别缓存。")
 
     # =========================================================================
     # 同步与交互逻辑
     # =========================================================================
     def sync_appearance_var(self, mode: str) -> None:
-        self.pref_appearance_var.set(APPEARANCE_LABELS.get(mode, "跟随系统"))
+        self.pref_appearance_var.set(APPEARANCE_LABELS.get(mode, APPEARANCE_LABELS["System"]))
 
     def _sync_general_widgets(self, settings: UserSettings) -> None:
-        self.pref_appearance_var.set(APPEARANCE_LABELS.get(settings.appearance_mode, "跟随系统"))
-        self.pref_mode_var.set(ORGANIZE_MODE_LABELS.get(settings.default_organize_mode, "按类型（一级）"))
-        self.pref_preview_view_var.set(PREVIEW_VIEW_LABELS.get(settings.default_preview_view, "列表视图"))
-        self.pref_export_var.set(EXPORT_FORMAT_LABELS.get(settings.auto_export_format, "Markdown"))
-        self.pref_dup_policy_var.set(DUPLICATE_KEEP_LABELS.get(settings.duplicate_keep_policy, "保留最早修改"))
+        self.pref_appearance_var.set(APPEARANCE_LABELS.get(settings.appearance_mode, APPEARANCE_LABELS["System"]))
+        self.pref_mode_var.set(ORGANIZE_MODE_LABELS.get(settings.default_organize_mode, ORGANIZE_MODE_LABELS["type"]))
+        self.pref_preview_view_var.set(PREVIEW_VIEW_LABELS.get(settings.default_preview_view, PREVIEW_VIEW_LABELS["list"]))
+        self.pref_export_var.set(EXPORT_FORMAT_LABELS.get(settings.auto_export_format, EXPORT_FORMAT_LABELS["markdown"]))
+        self.pref_dup_policy_var.set(DUPLICATE_KEEP_LABELS.get(settings.duplicate_keep_policy, DUPLICATE_KEEP_LABELS["oldest"]))
         self.pref_conflict_policy_var.set(
-            CONFLICT_POLICY_LABELS.get(settings.conflict_policy, "自动重命名（如 file (1)）")
+            CONFLICT_POLICY_LABELS.get(settings.conflict_policy, CONFLICT_POLICY_LABELS["rename"])
         )
         self.pref_subdirs_var.set(settings.include_subdirs)
         self.pref_dup_var.set(settings.detect_duplicates)
@@ -889,10 +892,13 @@ class SettingsView(ctk.CTkFrame):
         settings.custom_excluded_dirs = parse_excluded_dirs(self.pref_excluded_entry.get())
         settings.save(self.config.settings_path)
         self._on_settings_changed()
-        messagebox.showinfo("已保存", "常规与安全设置已保存到本地。")
+        messagebox.showinfo("已保存", "常规与安全设置已保存。")
 
     def _reset_all_settings(self) -> None:
-        if not messagebox.askyesno("恢复默认", "确定将常规设置、忽略目录、自定义规则和图书馆映射恢复为默认值吗？"):
+        if not messagebox.askyesno(
+            "恢复默认",
+            "确定将常规设置、跳过文件夹、自定义分类规则和目录对应记忆恢复为默认值吗？",
+        ):
             return
         fresh = UserSettings()
         fresh.save(self.config.settings_path)
@@ -912,7 +918,7 @@ class SettingsView(ctk.CTkFrame):
     def _copy_profile_to_custom(self) -> None:
         base_key = self.app_state.user_settings.active_profile
         if base_key == "custom":
-            messagebox.showinfo("提示", "当前已在自定义规则模式，可直接编辑下方规则。")
+            messagebox.showinfo("提示", "当前已在自定义方案模式，可直接编辑下方规则。")
             return
         self.app_state.user_settings.custom_categories = clone_profile_categories(base_key)
         self.app_state.user_settings.active_profile = "custom"
@@ -925,7 +931,7 @@ class SettingsView(ctk.CTkFrame):
         raw_exts = self.custom_ext_entry.get().strip()
         exts = parse_extensions(raw_exts)
         if not exts:
-            messagebox.showwarning("提示", "请输入至少一个有效扩展名（例如：pdf docx 或 .jpg）。")
+            messagebox.showwarning("提示", "请输入至少一个有效文件后缀（例如：pdf docx 或 .jpg）。")
             return
 
         settings = self.app_state.user_settings
@@ -952,7 +958,7 @@ class SettingsView(ctk.CTkFrame):
             detail = "、".join(f"{ext}（原属「{old}」）" for ext, old in migrated)
             messagebox.showinfo(
                 "规则已更新（已自动去重）",
-                f"已将以下扩展名迁移到「{cat_name}」以确保新规则生效：\n{detail}",
+                f"已将以下文件后缀归入「{cat_name}」，确保新规则生效：\n{detail}",
             )
 
     def _load_rule_into_editor(self, cat_name: str, exts: tuple[str, ...]) -> None:
@@ -985,7 +991,7 @@ class SettingsView(ctk.CTkFrame):
                 )
 
         profile = RULE_PROFILES[active_key]
-        self.profile_desc_label.configure(text=f"当前画像：{profile['label']} — {profile['description']}")
+        self.profile_desc_label.configure(text=f"当前方案：{profile['label']} — {profile['description']}")
 
         for w in self.rules_list_frame.winfo_children():
             w.destroy()
@@ -1038,7 +1044,7 @@ class SettingsView(ctk.CTkFrame):
             empty.grid(row=0, column=0, sticky="ew")
             ctk.CTkLabel(
                 empty,
-                text="暂无已记住的图书馆映射。在「预览与执行」顶部审批栏绑定一次后即会出现在这里。",
+                text="还没有已记住的目录对应关系。在「预览与整理」中点击一次「绑定并记住」后就会出现在这里。",
                 font=ctk.CTkFont(size=13),
                 text_color=theme.COLOR_TEXT_SECONDARY,
             ).pack(padx=16, pady=32)
@@ -1090,9 +1096,9 @@ class SettingsView(ctk.CTkFrame):
 
     def _clear_all_library_mappings(self) -> None:
         if not self.app_state.user_settings.library_mappings:
-            messagebox.showinfo("提示", "当前没有已记住的图书馆映射。")
+            messagebox.showinfo("提示", "当前没有已记住的目录对应关系。")
             return
-        if not messagebox.askyesno("清空映射", "确定清空所有已记住的图书馆目录映射吗？"):
+        if not messagebox.askyesno("清空记忆", "确定清空所有已记住的目录对应关系吗？"):
             return
         self.app_state.user_settings.clear_library_mappings()
         self.app_state.user_settings.save(self.config.settings_path)
@@ -1100,30 +1106,30 @@ class SettingsView(ctk.CTkFrame):
 
     def _export_settings_json(self) -> None:
         chosen = filedialog.asksaveasfilename(
-            title="导出 SmarTidy 配置",
+            title="备份 SmarTidy 设置",
             defaultextension=".json",
             initialfile="smartidy_settings_backup.json",
-            filetypes=[("JSON 配置文件", "*.json")],
+            filetypes=[("设置备份文件", "*.json")],
         )
         if not chosen:
             return
         try:
             self.app_state.user_settings.save(Path(chosen))
-            messagebox.showinfo("导出成功", f"配置已导出至：\n{chosen}")
+            messagebox.showinfo("备份成功", f"设置已备份至：\n{chosen}")
         except OSError as exc:
-            messagebox.showerror("导出失败", str(exc))
+            messagebox.showerror("备份失败", str(exc))
 
     def _import_settings_json(self) -> None:
         chosen = filedialog.askopenfilename(
-            title="导入 SmarTidy 配置",
-            filetypes=[("JSON 配置文件", "*.json")],
+            title="恢复 SmarTidy 设置",
+            filetypes=[("设置备份文件", "*.json")],
         )
         if not chosen:
             return
         try:
             imported = UserSettings.import_from_file(Path(chosen))
         except ValueError as exc:
-            messagebox.showerror("导入失败", str(exc))
+            messagebox.showerror("恢复失败", str(exc))
             return
         imported.save(self.config.settings_path)
         self.app_state.user_settings = imported
@@ -1131,8 +1137,8 @@ class SettingsView(ctk.CTkFrame):
         self._on_settings_changed()
         self.refresh_rules_ui()
         self.refresh_library_mappings_ui()
-        messagebox.showinfo("导入成功", "已导入配置并立即生效。")
+        messagebox.showinfo("恢复成功", "设置已恢复并立即生效。")
 
     def _open_data_dir(self) -> None:
         if not open_in_file_manager(self.config.data_dir):
-            messagebox.showerror("无法打开", f"目录不存在或无法打开：{self.config.data_dir}")
+            messagebox.showerror("无法打开", f"文件夹不存在或无法打开：{self.config.data_dir}")

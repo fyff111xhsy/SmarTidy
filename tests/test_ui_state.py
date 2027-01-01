@@ -6,7 +6,7 @@ from pathlib import Path
 
 from core.models import LibraryCategoryProfile, LibraryProfile, PlanItem
 from core.settings import UserSettings
-from ui.state import AppState, reassign_plan_to_existing_dir
+from ui.state import AppState, humanize_ui_text, reassign_plan_to_existing_dir
 
 
 def test_app_state_filtering_counts_and_library_dirs(tmp_path: Path) -> None:
@@ -67,3 +67,26 @@ def test_app_state_filtering_counts_and_library_dirs(tmp_path: Path) -> None:
     assert pending_item.selected is True
     assert pending_item.source == "manual"
     assert state.pending_new_dir_names() == []
+
+
+def test_humanize_ui_text_translates_internal_jargon() -> None:
+    assert (
+        humanize_ui_text("当前为离线 Mock 模式，已启用图书馆文件名语义模拟（命中 3 项，零 API 消耗；其余保留本地规则）")
+        == "纯离线模式：已按文件名智能匹配现有文件夹（命中 3 项，不联网、无费用；其余按文件类型归类）"
+    )
+    assert (
+        humanize_ui_text("图书馆暂无合适目录，请示是否新建「音频」")
+        == "目标位置缺少对应文件夹，需确认是否新建「音频」"
+    )
+    assert (
+        humanize_ui_text("正在归纳全局目录结构 (1/2)...")
+        == "AI 正在分析整体分类结构 (1/2)..."
+    )
+    assert (
+        humanize_ui_text("[离线模拟] 发票报销（低置信度 55%）")
+        == "智能识别：发票报销（把握度 55%）"
+    )
+    assert (
+        humanize_ui_text("库中已存在重复（doc/a.pdf），复用现有隔离目录「10_重复文件」")
+        == "目标文件夹中已有相同文件（doc/a.pdf），放入已有重复文件区「10_重复文件」"
+    )

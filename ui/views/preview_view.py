@@ -22,7 +22,12 @@ from ui.components.widgets import (
     make_destination_pill,
     open_in_file_manager,
 )
-from ui.state import AppState, format_target_dir_label, plan_needs_new_dir
+from ui.state import (
+    AppState,
+    format_target_dir_label,
+    humanize_ui_text,
+    plan_needs_new_dir,
+)
 
 
 class PreviewView(ctk.CTkFrame):
@@ -53,7 +58,11 @@ class PreviewView(ctk.CTkFrame):
         self._build_ui(initial_target_dir)
 
     def _build_ui(self, initial_target_dir: str) -> None:
-        build_page_header(self, "预览方案与安全执行").grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        build_page_header(
+            self,
+            "预览与整理",
+            "先看清每个文件的去向，确认无误后再整理；随时可一键撤销。",
+        ).grid(row=0, column=0, sticky="ew", pady=(0, 12))
 
         cfg_card = build_surface_card(self)
         cfg_card.grid(row=1, column=0, sticky="ew", pady=(0, 10))
@@ -61,7 +70,7 @@ class PreviewView(ctk.CTkFrame):
 
         ctk.CTkLabel(
             cfg_card,
-            text="存放位置",
+            text="整理到",
             font=ctk.CTkFont(size=12, weight="bold"),
             text_color=theme.COLOR_TEXT_SECONDARY,
         ).grid(row=0, column=0, padx=(14, 8), pady=(12, 6), sticky="w")
@@ -70,7 +79,7 @@ class PreviewView(ctk.CTkFrame):
             height=34,
             corner_radius=theme.RADIUS_INPUT,
             border_color=theme.COLOR_BORDER,
-            placeholder_text="留空则原地整理；也可指定外部目录或现有“图书馆”目录...",
+            placeholder_text="留空则在当前文件夹内整理；也可选择整理到其他位置或已分类好的文件夹...",
         )
         self.target_dir_entry.grid(row=0, column=1, padx=4, pady=(12, 6), sticky="ew")
         if initial_target_dir:
@@ -78,7 +87,7 @@ class PreviewView(ctk.CTkFrame):
 
         ctk.CTkButton(
             cfg_card,
-            text="选择目标",
+            text="选择位置",
             width=80,
             height=34,
             corner_radius=theme.RADIUS_BTN,
@@ -89,7 +98,7 @@ class PreviewView(ctk.CTkFrame):
         ).grid(row=0, column=2, padx=(6, 4), pady=(12, 6))
         ctk.CTkButton(
             cfg_card,
-            text="打开目标",
+            text="打开位置",
             width=76,
             height=34,
             corner_radius=theme.RADIUS_BTN,
@@ -117,7 +126,7 @@ class PreviewView(ctk.CTkFrame):
 
         default_mode_label = ORGANIZE_MODE_LABELS.get(
             self.app_state.user_settings.default_organize_mode,
-            "按类型（一级）",
+            ORGANIZE_MODE_LABELS["type"],
         )
         self.mode_var = ctk.StringVar(value=default_mode_label)
         self.mode_menu = ctk.CTkOptionMenu(
@@ -134,7 +143,7 @@ class PreviewView(ctk.CTkFrame):
         self.library_mode_var = ctk.BooleanVar(value=default_lib)
         ctk.CTkCheckBox(
             opt_row,
-            text="图书馆模式（不改动已有文件）",
+            text="按已有分类归档（不改动已有文件）",
             variable=self.library_mode_var,
             font=ctk.CTkFont(size=12),
             checkbox_width=18,
@@ -146,13 +155,13 @@ class PreviewView(ctk.CTkFrame):
             self.mode_menu.configure(state="disabled")
 
         default_ai_scope = self.app_state.user_settings.ai_scope
-        default_ai_label = AI_SCOPE_LABELS.get(default_ai_scope, "AI：智能补全（省流量）")
+        default_ai_label = AI_SCOPE_LABELS.get(default_ai_scope, AI_SCOPE_LABELS["smart"])
         self.ai_scope_var = ctk.StringVar(value=default_ai_label)
         self.ai_scope_menu = ctk.CTkOptionMenu(
             opt_row,
             variable=self.ai_scope_var,
             values=list(AI_SCOPE_LABELS.values()),
-            width=182,
+            width=216,
             height=32,
             corner_radius=theme.RADIUS_BTN,
             command=self._on_ai_scope_changed,
@@ -174,7 +183,7 @@ class PreviewView(ctk.CTkFrame):
             height=30,
             corner_radius=theme.RADIUS_INPUT,
             border_color=theme.COLOR_BORDER,
-            placeholder_text="可选一句话指导 AI，例如：按课程和项目归档、发票与合同单独放...",
+            placeholder_text="可选一句话告诉 AI 怎么分，例如：按课程和项目归档、发票与合同单独放...",
         )
         self.ai_instruction_entry.grid(row=0, column=1, padx=(0, 6), sticky="ew")
         if self.app_state.user_settings.ai_custom_instruction:
@@ -201,7 +210,7 @@ class PreviewView(ctk.CTkFrame):
         )
         ctk.CTkCheckBox(
             action_row,
-            text="移动后清理变空的源子目录（仅清理本次移走过文件的子目录）",
+            text="整理后自动删除变空的原文件夹（仅清理本次移走过文件的空文件夹）",
             variable=self.cleanup_source_var,
             font=ctk.CTkFont(size=12),
             checkbox_width=18,
@@ -211,7 +220,7 @@ class PreviewView(ctk.CTkFrame):
 
         self.exec_btn = ctk.CTkButton(
             action_row,
-            text="安全执行整理",
+            text="开始安全整理",
             width=116,
             height=34,
             corner_radius=theme.RADIUS_BTN,
@@ -252,7 +261,7 @@ class PreviewView(ctk.CTkFrame):
 
         self.notice_bar = ctk.CTkLabel(
             self,
-            text="提示：生成方案后可按状态筛选、切换目录分组视图，并逐条勾选控制是否执行。",
+            text="提示：生成方案后可以筛选查看、切换「按文件夹分组」，并逐个勾选要整理的文件。",
             anchor="w",
             fg_color=theme.COLOR_SURFACE_MUTED,
             text_color=theme.COLOR_TEXT_SECONDARY,
@@ -263,7 +272,7 @@ class PreviewView(ctk.CTkFrame):
         )
         self.notice_bar.grid(row=2, column=0, sticky="ew", pady=(0, 8))
 
-        # 图书馆模式“请示新建目录”审批栏（顶部批量审批 + 按分类快速映射并记住）
+        # “确认新建文件夹”审批栏（顶部批量确认 + 按分类快速记住对应文件夹）
         self.approval_bar = ctk.CTkFrame(
             self,
             fg_color=theme.CARD_NEW_DIR_BG,
@@ -287,7 +296,7 @@ class PreviewView(ctk.CTkFrame):
         self.approval_label.grid(row=0, column=0, sticky="ew")
         ctk.CTkButton(
             approval_top,
-            text="跳过待请示项",
+            text="跳过未确认项",
             width=100,
             height=28,
             corner_radius=theme.RADIUS_BADGE,
@@ -300,8 +309,8 @@ class PreviewView(ctk.CTkFrame):
         ).grid(row=0, column=2, padx=(6, 0))
         ctk.CTkButton(
             approval_top,
-            text="批准新建缺失目录",
-            width=124,
+            text="允许新建缺失文件夹",
+            width=136,
             height=28,
             corner_radius=theme.RADIUS_BADGE,
             fg_color=theme.BADGE_WARN_FG,
@@ -314,7 +323,7 @@ class PreviewView(ctk.CTkFrame):
         self.mapping_row = ctk.CTkFrame(self.approval_bar, fg_color="transparent")
         ctk.CTkLabel(
             self.mapping_row,
-            text="快速映射（记住下次生效）：",
+            text="以后这类文件都放进（记住选择）：",
             text_color=theme.DEST_NEW_FG,
             font=ctk.CTkFont(size=11, weight="bold"),
         ).pack(side="left", padx=(0, 6))
@@ -367,15 +376,15 @@ class PreviewView(ctk.CTkFrame):
         self.filter_buttons: dict[str, ctk.CTkButton] = {}
         filters = [
             ("all", "全部"),
-            ("move", "常规"),
-            ("approval", "需请示"),
-            ("dup", "重复"),
+            ("move", "直接整理"),
+            ("approval", "待确认"),
+            ("dup", "重复文件"),
         ]
         for col, (fkey, label) in enumerate(filters):
             btn = ctk.CTkButton(
                 filter_bar,
                 text=label,
-                width=72,
+                width=78,
                 height=30,
                 corner_radius=theme.RADIUS_BADGE,
                 font=ctk.CTkFont(size=12, weight="bold"),
@@ -396,7 +405,7 @@ class PreviewView(ctk.CTkFrame):
             height=30,
             corner_radius=theme.RADIUS_INPUT,
             border_color=theme.COLOR_BORDER,
-            placeholder_text="搜索文件名、分类或原因...",
+            placeholder_text="搜索文件名、分类或说明...",
         )
         search_entry.grid(row=0, column=4, padx=(6, 6), sticky="ew")
         search_entry.bind("<KeyRelease>", lambda _e: self._reset_limit_and_render())
@@ -405,7 +414,7 @@ class PreviewView(ctk.CTkFrame):
         self.app_state.preview_view_mode = default_view
         self.view_mode_switch = ctk.CTkSegmentedButton(
             filter_bar,
-            values=["列表", "目录分组"],
+            values=["列表", "按文件夹分组"],
             command=self._on_view_mode_change,
             height=30,
             corner_radius=theme.RADIUS_BTN,
@@ -413,7 +422,7 @@ class PreviewView(ctk.CTkFrame):
             selected_color=theme.COLOR_PRIMARY,
             selected_hover_color=theme.COLOR_PRIMARY_HOVER,
         )
-        self.view_mode_switch.set("目录分组" if default_view == "grouped" else "列表")
+        self.view_mode_switch.set("按文件夹分组" if default_view == "grouped" else "列表")
         self.view_mode_switch.grid(row=0, column=5, padx=(2, 6))
 
         ctk.CTkButton(
@@ -455,19 +464,19 @@ class PreviewView(ctk.CTkFrame):
         ).pack(side="left", padx=(0, 6))
         make_badge(
             legend_bar,
-            "● 放入已有目录",
+            "● 放入已有文件夹",
             theme.DEST_EXISTING_BG,
             theme.DEST_EXISTING_FG,
         ).pack(side="left", padx=(0, 6))
         make_badge(
             legend_bar,
-            "● 将新建目录（含原地与图书馆新建）",
+            "● 将新建文件夹",
             theme.DEST_NEW_BG,
             theme.DEST_NEW_FG,
         ).pack(side="left", padx=(0, 6))
         make_badge(
             legend_bar,
-            "● 重复隔离（已有目录）",
+            "● 重复文件整理",
             theme.DEST_DUP_BG,
             theme.DEST_DUP_FG,
         ).pack(side="left")
@@ -477,7 +486,7 @@ class PreviewView(ctk.CTkFrame):
         self.progress_frame.grid_columnconfigure(0, weight=1)
         self.progress_label = ctk.CTkLabel(
             self.progress_frame,
-            text="准备执行...",
+            text="准备整理...",
             anchor="w",
             font=ctk.CTkFont(size=12, weight="bold"),
             text_color=theme.COLOR_TEXT,
@@ -496,11 +505,11 @@ class PreviewView(ctk.CTkFrame):
         self.preview_scroll = ctk.CTkScrollableFrame(list_shell, fg_color="transparent")
         self.preview_scroll.grid(row=1, column=0, sticky="nsew", padx=8, pady=(4, 10))
         self.preview_scroll.grid_columnconfigure(0, weight=1)
-        self.show_empty("尚未生成整理方案。请先完成扫描，再点击「生成预览方案」。")
+        self.show_empty("还没有整理方案。请先扫描文件夹，再点击「生成预览方案」。")
 
     def set_mode_value(self, mode_key: str) -> None:
         """供设置页保存后同步归档方式下拉框的中文显示。"""
-        label = ORGANIZE_MODE_LABELS.get(mode_key, "按类型（一级）")
+        label = ORGANIZE_MODE_LABELS.get(mode_key, ORGANIZE_MODE_LABELS["type"])
         self.mode_var.set(label)
 
     def set_cleanup_source_dirs(self, enabled: bool) -> None:
@@ -511,7 +520,7 @@ class PreviewView(ctk.CTkFrame):
         """供设置页保存后同步默认预览视图切换控件。"""
         normalized = "grouped" if mode == "grouped" else "list"
         self.app_state.preview_view_mode = normalized  # type: ignore[assignment]
-        self.view_mode_switch.set("目录分组" if normalized == "grouped" else "列表")
+        self.view_mode_switch.set("按文件夹分组" if normalized == "grouped" else "列表")
         if self.app_state.current_plans:
             self.render_preview()
 
@@ -547,16 +556,16 @@ class PreviewView(ctk.CTkFrame):
         is_lib = bool(self.library_mode_var.get())
         self.mode_menu.configure(state="disabled" if is_lib else "normal")
         if is_lib:
-            self.notice_bar.configure(text="已开启图书馆模式：将按现有目录结构归档，归档方式下拉框已暂停。")
+            self.notice_bar.configure(text="已开启「按已有分类归档」：将按你现有的分类文件夹整理，绝不改动原有文件。")
         else:
-            self.notice_bar.configure(text="已切换回常规模式：可按类型、年月或混合方式归档。")
+            self.notice_bar.configure(text="已切换回普通整理模式：可按文件类型、年月或 AI 智能方式整理。")
 
     def _on_view_mode_change(self, value: str) -> None:
-        self.app_state.preview_view_mode = "grouped" if value == "目录分组" else "list"
+        self.app_state.preview_view_mode = "grouped" if value == "按文件夹分组" else "list"
         self.render_preview()
 
     def _choose_target_dir(self) -> None:
-        chosen = filedialog.askdirectory(title="选择整理后存放位置（或现有图书馆目录）")
+        chosen = filedialog.askdirectory(title="选择整理后的存放文件夹")
         if chosen:
             self.target_dir_entry.delete(0, "end")
             self.target_dir_entry.insert(0, chosen)
@@ -565,10 +574,10 @@ class PreviewView(ctk.CTkFrame):
         raw = self.target_dir_entry.get().strip()
         target = Path(raw) if raw else (self.app_state.target_dir or self.app_state.selected_dir)
         if target is None:
-            messagebox.showwarning("提示", "请先选择目标存放目录或先完成扫描。")
+            messagebox.showwarning("提示", "请先选择整理后的存放文件夹或先完成扫描。")
             return
         if not open_in_file_manager(target):
-            messagebox.showerror("无法打开", f"目录不存在或无法打开：{target}")
+            messagebox.showerror("无法打开", f"文件夹不存在或无法打开：{target}")
 
     def trigger_generate(self) -> None:
         self._on_generate_plan(
@@ -591,7 +600,7 @@ class PreviewView(ctk.CTkFrame):
         self.export_plan_btn.configure(state="disabled" if running else "normal")
         self.exec_btn.configure(state="disabled" if running else "normal")
         if running:
-            self.notice_bar.configure(text="正在后台分析目录并生成整理方案，请稍候...")
+            self.notice_bar.configure(text="正在分析文件并生成整理方案，请稍候...")
 
     def show_empty(self, message: str) -> None:
         self.approval_bar.grid_forget()
@@ -633,7 +642,7 @@ class PreviewView(ctk.CTkFrame):
             if p.requires_new_dir:
                 p.user_approved = approved
                 p.selected = approved
-        notice = "已批准新建缺失目录，执行时将自动创建。" if approved else "已设为跳过所有需新建目录的文件。"
+        notice = "已允许新建缺失文件夹，整理时会自动创建。" if approved else "已跳过所有需要新建文件夹的文件。"
         self.render_preview(notice)
 
     def _row_palette_for_plan(
@@ -648,19 +657,19 @@ class PreviewView(ctk.CTkFrame):
             card_border = theme.CARD_PENDING_BORDER if is_pending else theme.CARD_NEW_DIR_BORDER
             dest_bg = theme.DEST_NEW_BG
             dest_fg = theme.DEST_NEW_FG
-            dest_prefix = "📂 新建隔离目录：" if plan.action == "quarantine_duplicate" else "📂 新建并放入："
+            dest_prefix = "📂 新建重复文件区：" if plan.action == "quarantine_duplicate" else "📂 新建并放入："
         elif plan.action == "quarantine_duplicate":
             card_bg = theme.CARD_DUP_BG
             card_border = theme.CARD_DUP_BORDER
             dest_bg = theme.DEST_DUP_BG
             dest_fg = theme.DEST_DUP_FG
-            dest_prefix = "📂 隔离至已有目录："
+            dest_prefix = "📂 放入重复文件区："
         else:
             card_bg = theme.CARD_EXISTING_BG
             card_border = theme.CARD_EXISTING_BORDER
             dest_bg = theme.DEST_EXISTING_BG
             dest_fg = theme.DEST_EXISTING_FG
-            dest_prefix = "📂 放入已有目录："
+            dest_prefix = "📂 放入已有文件夹："
 
         if plan.ai_low_confidence:
             card_border = theme.CARD_PENDING_BORDER
@@ -674,23 +683,23 @@ class PreviewView(ctk.CTkFrame):
         will_create: bool = False,
     ) -> tuple[str, tuple[str, str], tuple[str, str]]:
         if plan.requires_new_dir and not plan.user_approved:
-            return "需请示新建", theme.BADGE_WARN_BG, theme.BADGE_WARN_FG
+            return "待确认新建", theme.BADGE_WARN_BG, theme.BADGE_WARN_FG
         if plan.requires_new_dir and plan.user_approved:
-            return "已批准新建", theme.BADGE_AI_BG, theme.BADGE_AI_FG
+            return "已允许新建", theme.BADGE_AI_BG, theme.BADGE_AI_FG
         if plan.action == "quarantine_duplicate":
-            return "重复隔离", theme.BADGE_DUP_BG, theme.BADGE_DUP_FG
+            return "重复文件", theme.BADGE_DUP_BG, theme.BADGE_DUP_FG
         if plan.source == "ai":
             pct = f" · {plan.confidence:.0%}" if plan.confidence is not None else ""
             if plan.ai_low_confidence:
-                return f"AI 存疑{pct}", theme.BADGE_WARN_BG, theme.BADGE_WARN_FG
+                return f"建议核对{pct}", theme.BADGE_WARN_BG, theme.BADGE_WARN_FG
             return f"AI 建议{pct}", theme.BADGE_AI_BG, theme.BADGE_AI_FG
         if plan.source == "mock_ai":
             pct = f" · {plan.confidence:.0%}" if plan.confidence is not None else ""
             if plan.ai_low_confidence:
-                return f"离线存疑{pct}", theme.BADGE_WARN_BG, theme.BADGE_WARN_FG
-            return f"离线模拟{pct}", theme.BADGE_AI_BG, theme.BADGE_AI_FG
+                return f"建议核对{pct}", theme.BADGE_WARN_BG, theme.BADGE_WARN_FG
+            return f"智能识别{pct}", theme.BADGE_AI_BG, theme.BADGE_AI_FG
         if plan.source == "manual":
-            return f"改派 · {plan.category}", theme.BADGE_AI_BG, theme.BADGE_AI_FG
+            return f"手动指定 · {plan.category}", theme.BADGE_AI_BG, theme.BADGE_AI_FG
         if will_create:
             return f"将新建 · {plan.category}", theme.BADGE_WARN_BG, theme.BADGE_WARN_FG
         return f"已有 · {plan.category}", theme.BADGE_MATCH_BG, theme.BADGE_MATCH_FG
@@ -708,7 +717,7 @@ class PreviewView(ctk.CTkFrame):
         library_dirs = self.app_state.allowed_library_dir_names()
         if pending_new_dirs:
             self.approval_label.configure(
-                text=f"待请示：图书馆缺少目录「{'、'.join(pending_new_dirs)}」（默认跳过）"
+                text=f"待确认：目标位置缺少「{'、'.join(pending_new_dirs)}」文件夹（默认跳过）"
             )
             if library_dirs:
                 self.map_pending_menu.configure(values=pending_new_dirs)
@@ -731,7 +740,7 @@ class PreviewView(ctk.CTkFrame):
         )
 
         counts = self.app_state.filter_counts()
-        labels = {"all": "全部", "move": "常规", "approval": "需请示", "dup": "重复"}
+        labels = {"all": "全部", "move": "直接整理", "approval": "待确认", "dup": "重复文件"}
         for key, btn in self.filter_buttons.items():
             btn.configure(text=f"{labels[key]} {counts[key]}")
 
@@ -807,22 +816,22 @@ class PreviewView(ctk.CTkFrame):
                 hdr_bg = theme.CARD_NEW_DIR_BG
                 hdr_border = theme.CARD_PENDING_BORDER
                 hdr_text = theme.DEST_NEW_FG
-                hdr_badge = ("需请示新建", theme.BADGE_WARN_BG, theme.BADGE_WARN_FG)
+                hdr_badge = ("待确认新建", theme.BADGE_WARN_BG, theme.BADGE_WARN_FG)
             elif group_needs_new:
                 hdr_bg = theme.CARD_NEW_DIR_BG
                 hdr_border = theme.CARD_NEW_DIR_BORDER
                 hdr_text = theme.DEST_NEW_FG
-                hdr_badge = ("将新建目录", theme.DEST_NEW_BG, theme.DEST_NEW_FG)
+                hdr_badge = ("将新建文件夹", theme.DEST_NEW_BG, theme.DEST_NEW_FG)
             elif all_dup:
                 hdr_bg = theme.CARD_DUP_BG
                 hdr_border = theme.CARD_DUP_BORDER
                 hdr_text = theme.DEST_DUP_FG
-                hdr_badge = ("已有隔离目录", theme.DEST_DUP_BG, theme.DEST_DUP_FG)
+                hdr_badge = ("重复文件区", theme.DEST_DUP_BG, theme.DEST_DUP_FG)
             else:
                 hdr_bg = theme.CARD_EXISTING_BG
                 hdr_border = theme.CARD_EXISTING_BORDER
                 hdr_text = theme.DEST_EXISTING_FG
-                hdr_badge = ("已有目录", theme.DEST_EXISTING_BG, theme.DEST_EXISTING_FG)
+                hdr_badge = ("已有文件夹", theme.DEST_EXISTING_BG, theme.DEST_EXISTING_FG)
 
             group_header = ctk.CTkFrame(
                 self.preview_scroll,
@@ -1004,7 +1013,7 @@ class PreviewView(ctk.CTkFrame):
 
         meta_text = f"来源：{rel_src}"
         if plan.reason:
-            meta_text = f"{meta_text}  ·  依据：{plan.reason}"
+            meta_text = f"{meta_text}  ·  说明：{humanize_ui_text(plan.reason)}"
         ctk.CTkLabel(
             row,
             text=meta_text,
@@ -1021,13 +1030,13 @@ class PreviewView(ctk.CTkFrame):
     def set_executing(self, running: bool, total: int = 0) -> None:
         self.exec_btn.configure(
             state="disabled" if running else "normal",
-            text="执行中..." if running else "安全执行整理",
+            text="整理中..." if running else "开始安全整理",
         )
         self.generate_btn.configure(state="disabled" if running else "normal")
         self.export_plan_btn.configure(state="disabled" if running else "normal")
         if running:
             self.progress_bar.set(0)
-            self.progress_label.configure(text=f"正在执行整理：0 / {total}")
+            self.progress_label.configure(text=f"正在整理文件：0 / {total}")
             self.progress_frame.grid(row=5, column=0, sticky="ew", pady=(0, 8))
         else:
             self.progress_frame.grid_forget()
@@ -1035,4 +1044,4 @@ class PreviewView(ctk.CTkFrame):
     def update_progress(self, current: int, total: int, message: str) -> None:
         ratio = current / total if total > 0 else 1.0
         self.progress_bar.set(min(1.0, max(0.0, ratio)))
-        self.progress_label.configure(text=f"已处理 {current}/{total} · {message}")
+        self.progress_label.configure(text=f"已整理 {current}/{total} · {message}")

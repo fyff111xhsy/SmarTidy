@@ -9,6 +9,7 @@ import customtkinter as ctk
 
 from ui import theme
 from ui.components.widgets import build_page_header, make_badge
+from ui.state import humanize_ui_text
 
 
 class HistoryView(ctk.CTkFrame):
@@ -46,8 +47,8 @@ class HistoryView(ctk.CTkFrame):
 
         build_page_header(
             top_bar,
-            "历史批次与一键撤销",
-            "记录每次整理路径日志；删除记录仅清理数据库与对应报告，绝不删磁盘真实文件。",
+            "历史记录与一键撤销",
+            "每次整理都会保留记录，随时可一键恢复原状；删除记录不会影响你的任何文件。",
         ).grid(row=0, column=0, sticky="w")
 
         self.clear_undone_btn = ctk.CTkButton(
@@ -92,7 +93,7 @@ class HistoryView(ctk.CTkFrame):
         if not batches:
             ctk.CTkLabel(
                 self.history_scroll,
-                text="暂无整理记录。执行一次整理后会在此显示回滚卡片。",
+                text="还没有整理记录。完成一次整理后，这里会显示可随时撤销的历史卡片。",
                 text_color=theme.COLOR_TEXT_SECONDARY,
                 font=ctk.CTkFont(size=13),
             ).grid(row=0, column=0, padx=16, pady=48)
@@ -117,7 +118,7 @@ class HistoryView(ctk.CTkFrame):
 
             bid = str(batch["batch_id"])
             title = (
-                f"批次 {bid}   ·   "
+                f"整理记录 {bid}   ·   "
                 f"成功 {batch['success_count']}  跳过 {batch['skipped_count']}  失败 {batch['failed_count']}"
             )
             sub = f"{batch['root_dir']}   ({batch['created_at']})"
@@ -154,8 +155,8 @@ class HistoryView(ctk.CTkFrame):
 
             ctk.CTkButton(
                 actions,
-                text="打开目录",
-                width=72,
+                text="打开文件夹",
+                width=80,
                 height=30,
                 corner_radius=theme.RADIUS_BADGE,
                 fg_color="transparent",
@@ -169,8 +170,8 @@ class HistoryView(ctk.CTkFrame):
 
             ctk.CTkButton(
                 actions,
-                text="导出 CSV",
-                width=72,
+                text="导出表格",
+                width=74,
                 height=30,
                 corner_radius=theme.RADIUS_BADGE,
                 fg_color=theme.NAV_ACTIVE_BG,
@@ -214,19 +215,20 @@ class HistoryView(ctk.CTkFrame):
             ).pack(side="left")
 
     def _confirm_undo(self, batch_id: str) -> None:
-        if messagebox.askyesno("确认撤销", f"确定将批次 {batch_id} 的所有文件还原回原位置吗？"):
+        if messagebox.askyesno("确认撤销", f"确定将这次整理（{batch_id}）的所有文件恢复回原来的位置吗？"):
             self._on_undo_batch(batch_id)
 
     def _confirm_delete(self, batch_id: str, is_undone: bool) -> None:
         if is_undone:
             ok = messagebox.askyesno(
                 "删除历史记录",
-                f"确定删除已撤销的批次记录 {batch_id} 及对应报告吗？\n（不会删除磁盘上的任何用户文件）",
+                f"确定删除这条已撤销的记录（{batch_id}）及对应报告吗？\n（不会删除你的任何文件）",
             )
         else:
             ok = messagebox.askyesno(
                 "重要提醒：尚未撤销",
-                f"批次 {batch_id} 尚未撤销！\n删除记录后将无法再对该批次执行一键撤销（磁盘上已归档的用户文件不受任何影响）。\n\n确定要删除吗？",
+                f"这条整理记录（{batch_id}）尚未撤销！\n"
+                "删除记录后将无法再一键恢复（你已整理好的文件不受任何影响）。\n\n确定要删除吗？",
                 icon="warning",
             )
         if ok:
@@ -235,14 +237,14 @@ class HistoryView(ctk.CTkFrame):
     def _confirm_clear_undone(self) -> None:
         if messagebox.askyesno(
             "清空已撤销记录",
-            "确定清空所有「已撤销」状态的历史记录及对应报告吗？\n（未撤销的批次与磁盘上的用户文件均不受影响）",
+            "确定清空所有「已撤销」状态的历史记录及对应报告吗？\n（未撤销的记录和你的文件均不受影响）",
         ):
             self._on_clear_undone()
 
     def show_batch_details_modal(self, batch_id: str, operations: list[dict]) -> None:
         """弹出独立窗口展示某批次的完整操作明细。"""
         win = ctk.CTkToplevel(self)
-        win.title(f"批次明细 · {batch_id}")
+        win.title(f"整理明细 · {batch_id}")
         win.geometry("820x480")
         win.minsize(640, 360)
         win.configure(fg_color=theme.COLOR_BG)
@@ -255,7 +257,7 @@ class HistoryView(ctk.CTkFrame):
         header.grid(row=0, column=0, sticky="ew", padx=18, pady=(14, 8))
         ctk.CTkLabel(
             header,
-            text=f"批次 {batch_id} 操作明细（共 {len(operations)} 条）",
+            text=f"本次整理明细（共 {len(operations)} 个文件）",
             font=ctk.CTkFont(size=16, weight="bold"),
             text_color=theme.COLOR_TEXT,
         ).pack(side="left")
@@ -285,6 +287,10 @@ class HistoryView(ctk.CTkFrame):
             "failed": ("失败", theme.BADGE_ERROR_BG, theme.BADGE_ERROR_FG),
         }
 
+        action_labels = {
+            "move": "整理归档",
+            "quarantine_duplicate": "归入重复文件区",
+        }
         for idx, op in enumerate(ordered):
             row = ctk.CTkFrame(
                 scroll,
@@ -309,9 +315,12 @@ class HistoryView(ctk.CTkFrame):
                 font=ctk.CTkFont(size=11, weight="bold"),
                 text_color=theme.COLOR_TEXT,
             ).grid(row=0, column=1, padx=4, pady=(6, 0), sticky="w")
+            raw_action = str(op.get("action", ""))
+            action_text = action_labels.get(raw_action, raw_action)
+            msg_text = humanize_ui_text(str(op.get("message", "")))
             ctk.CTkLabel(
                 row,
-                text=f"动作：{op.get('action', '')}  ·  说明：{op.get('message', '')}",
+                text=f"动作：{action_text}  ·  说明：{msg_text}",
                 anchor="w",
                 font=ctk.CTkFont(size=11),
                 text_color=theme.COLOR_TEXT_SECONDARY,

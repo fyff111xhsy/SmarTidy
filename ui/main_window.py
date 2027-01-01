@@ -35,7 +35,7 @@ from core.scanner import scan_directory
 from core.settings import RULE_PROFILES, UserSettings
 from ui import theme
 from ui.components.widgets import ORGANIZE_MODE_LABELS, make_badge, open_in_file_manager
-from ui.state import AppState, batch_reassign_category_to_existing_dir
+from ui.state import AppState, batch_reassign_category_to_existing_dir, humanize_ui_text
 from ui.views.history_view import HistoryView
 from ui.views.preview_view import PreviewView
 from ui.views.scan_view import ScanView
@@ -90,7 +90,7 @@ class MainWindow(ctk.CTk):
         ).pack(anchor="w")
         ctk.CTkLabel(
             brand_box,
-            text="本地优先 · 可回滚整理工作台",
+            text="安全预览 · 随时一键撤销",
             font=ctk.CTkFont(size=11),
             text_color=theme.COLOR_TEXT_SECONDARY,
         ).pack(anchor="w", pady=(2, 0))
@@ -98,7 +98,7 @@ class MainWindow(ctk.CTk):
         self.nav_buttons: dict[str, ctk.CTkButton] = {}
         nav_items = [
             ("scan", "①  扫描与体检"),
-            ("preview", "②  预览与执行"),
+            ("preview", "②  预览与整理"),
             ("history", "③  历史与撤销"),
             ("settings", "④  规则与设置"),
         ]
@@ -122,10 +122,10 @@ class MainWindow(ctk.CTk):
         footer.grid(row=9, column=0, padx=14, pady=16, sticky="ew")
 
         if self.config.mock_mode:
-            self.mode_badge = make_badge(footer, "离线 Mock", theme.BADGE_NEUTRAL_BG, theme.BADGE_NEUTRAL_FG)
+            self.mode_badge = make_badge(footer, "纯离线模式", theme.BADGE_NEUTRAL_BG, theme.BADGE_NEUTRAL_FG)
         else:
             self.mode_badge = make_badge(
-                footer, f"AI · {self.config.ai_model}", theme.BADGE_AI_BG, theme.BADGE_AI_FG
+                footer, f"在线 AI · {self.config.ai_model}", theme.BADGE_AI_BG, theme.BADGE_AI_FG
             )
         self.mode_badge.pack(anchor="w", pady=(0, 10))
 
@@ -200,13 +200,13 @@ class MainWindow(ctk.CTk):
             return
         if self.config.mock_mode:
             self.mode_badge.configure(
-                text="  离线 Mock  ",
+                text="  纯离线模式  ",
                 fg_color=theme.BADGE_NEUTRAL_BG,
                 text_color=theme.BADGE_NEUTRAL_FG,
             )
         else:
             self.mode_badge.configure(
-                text=f"  AI · {self.config.ai_model}  ",
+                text=f"  在线 AI · {self.config.ai_model}  ",
                 fg_color=theme.BADGE_AI_BG,
                 text_color=theme.BADGE_AI_FG,
             )
@@ -231,12 +231,12 @@ class MainWindow(ctk.CTk):
             return
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
         chosen = filedialog.asksaveasfilename(
-            title="导出预览方案到自选目录",
+            title="保存预览方案",
             defaultextension=".md",
             initialfile=f"smartidy_preview_{ts}.md",
             filetypes=[
-                ("Markdown 预览方案报告", "*.md"),
-                ("CSV 表格（Excel 可直接打开）", "*.csv"),
+                ("Markdown 方案报告", "*.md"),
+                ("Excel 表格 (CSV)", "*.csv"),
             ],
         )
         if not chosen:
@@ -260,7 +260,7 @@ class MainWindow(ctk.CTk):
                     target_root=target_root,
                     notice=self.app_state.last_notice,
                 )
-            messagebox.showinfo("导出成功", f"预览方案已导出至：\n{out_path}")
+            messagebox.showinfo("导出成功", f"预览方案已保存至：\n{out_path}")
         except OSError as exc:
             messagebox.showerror("导出失败", str(exc))
 
@@ -350,7 +350,7 @@ class MainWindow(ctk.CTk):
     def _on_generate_stage(self, message: str) -> None:
         if not self.winfo_exists():
             return
-        self.preview_view.set_generating_stage(message)
+        self.preview_view.set_generating_stage(humanize_ui_text(message))
 
     def _generate_plan(
         self,
@@ -362,18 +362,18 @@ class MainWindow(ctk.CTk):
     ) -> None:
         scan_result = self.app_state.last_scan
         if not scan_result:
-            messagebox.showwarning("提示", "请先在「扫描与体检」页完成目录扫描。")
+            messagebox.showwarning("提示", "请先在「扫描与体检」页完成文件夹扫描。")
             return
 
         target_path = Path(raw_target) if raw_target else None
         try:
             resolved_target = validate_target_directory(scan_result.root_dir, target_path)
         except ValueError as exc:
-            messagebox.showerror("目标目录无效", str(exc))
+            messagebox.showerror("目标文件夹无效", str(exc))
             return
 
         if library_mode and not raw_target:
-            messagebox.showwarning("提示", "开启「图书馆模式」时，请先选择现有的图书馆目标目录。")
+            messagebox.showwarning("提示", "开启「按已有分类归档」时，请先选择已分类好的目标文件夹。")
             return
 
         clean_scope = ai_scope if ai_scope in ("off", "smart", "full") else "smart"
@@ -412,8 +412,17 @@ class MainWindow(ctk.CTk):
                         detect_library_duplicates=detect_lib_dup,
                         category_mappings=saved_lib_mappings,
                     )
-                    cat_names = "、".join(c.name for c in lib_profile.categories) or "空目录"
-                    notice = f"图书馆模式（画像：{profile_label}）· 已识别：{cat_names}"
+                    if lib_profile.categories:
+                        cat_names = [c.name for c in lib_profile.categories]
+                        cat_preview = "、".join(cat_names[:5])
+                        if len(cat_names) > 5:
+                            cat_preview = f"{cat_preview} 等"
+                        notice = (
+                            f"按已有分类归档（{profile_label}）· "
+                            f"已识别 {len(cat_names)} 个现有文件夹（{cat_preview}）"
+                        )
+                    else:
+                        notice = "按已有分类归档 · 目标文件夹内暂无现有分类"
                 else:
                     plans = generate_rule_plan(
                         scan_result,
@@ -422,7 +431,7 @@ class MainWindow(ctk.CTk):
                         target_root=resolved_target,
                     )
                     mode_label = ORGANIZE_MODE_LABELS.get(mode, mode)
-                    notice = f"已按「{profile_label}」/ {mode_label} 生成方案"
+                    notice = f"已按「{profile_label}」· {mode_label} 生成整理方案"
 
                 if clean_scope in ("smart", "full"):
                     if lib_profile is not None:
@@ -446,7 +455,7 @@ class MainWindow(ctk.CTk):
                         on_stage=on_stage,
                     )
                     plans = ai_res.plans
-                    notice = f"{notice} · {ai_res.notice}"
+                    notice = f"{notice} · {humanize_ui_text(ai_res.notice)}"
 
                 self.after(
                     0,
@@ -496,7 +505,7 @@ class MainWindow(ctk.CTk):
             target_dir_name,
         )
         self.preview_view.render_preview(
-            f"已将「{pending_category}」共 {count} 项绑定到「{target_dir_name}」并记住（下次自动匹配）"
+            f"已将「{pending_category}」共 {count} 个文件对应到「{target_dir_name}」，下次将自动归入"
         )
 
     def _on_generate_plan_error(self, message: str) -> None:
@@ -513,9 +522,15 @@ class MainWindow(ctk.CTk):
             return
         selected_count = sum(1 for p in self.app_state.current_plans if p.selected)
         if selected_count == 0:
-            messagebox.showinfo("提示", "当前没有已勾选待执行的文件（如需新建目录请先点击「批准新建缺失目录」）。")
+            messagebox.showinfo(
+                "提示",
+                "当前没有勾选要整理的文件（如需新建缺失文件夹，请先点击上方「允许新建缺失文件夹」）。",
+            )
             return
-        if not messagebox.askyesno("确认执行", f"将安全移动 {selected_count} 个文件（可随时撤销），是否继续？"):
+        if not messagebox.askyesno(
+            "确认开始整理",
+            f"即将安全移动 {selected_count} 个文件（整理后可随时一键恢复），是否继续？",
+        ):
             return
 
         self.preview_view.set_executing(True, total=selected_count)
@@ -565,12 +580,12 @@ class MainWindow(ctk.CTk):
         self.preview_view.set_executing(False)
         self.app_state.last_report = report
         self.app_state.current_plans = []
-        self.preview_view.show_empty("本次整理已完成！可前往「历史与撤销」查看记录或一键回滚。")
+        self.preview_view.show_empty("本次整理已完成！可前往「历史与撤销」查看详情或随时一键恢复。")
         messagebox.showinfo(
-            "执行完成",
-            f"批次 {report.batch_id} 完成！\n"
-            f"成功：{report.success_count} | 跳过：{report.skipped_count} | 失败：{report.failed_count}\n"
-            f"报告输出：{report_summary}",
+            "整理完成",
+            f"本次整理已完成！\n"
+            f"成功整理：{report.success_count} 个  |  跳过：{report.skipped_count} 个  |  失败：{report.failed_count} 个\n"
+            f"详细报告已保存至：{report_summary}",
         )
         self._show_page("history")
 
@@ -594,7 +609,9 @@ class MainWindow(ctk.CTk):
         self.history_view.set_undoing(False)
         messagebox.showinfo(
             "撤销完成",
-            f"已还原：{res['restored']} 个\n原位冲突跳过：{res['conflicts']} 个\n文件缺失：{res['missing']} 个",
+            f"已恢复原位：{res['restored']} 个\n"
+            f"原位置已有同名文件跳过：{res['conflicts']} 个\n"
+            f"文件已不存在：{res['missing']} 个",
         )
         self.history_view.render_batches(self.db.list_batches())
 
@@ -610,14 +627,14 @@ class MainWindow(ctk.CTk):
 
     def _handle_open_history_dir(self, raw_dir: str) -> None:
         if not open_in_file_manager(Path(raw_dir)):
-            messagebox.showerror("无法打开", f"目录不存在或无法打开：{raw_dir}")
+            messagebox.showerror("无法打开", f"文件夹不存在或无法打开：{raw_dir}")
 
     def _handle_export_batch_csv(self, batch_id: str) -> None:
         operations = self.db.get_batch_operations(batch_id)
         out_path = self.config.data_dir / f"report_{batch_id}.csv"
         try:
             export_batch_csv(batch_id, operations, out_path)
-            messagebox.showinfo("导出成功", f"批次 {batch_id} CSV 报告已导出至：\n{out_path}")
+            messagebox.showinfo("导出成功", f"整理记录表格已导出至：\n{out_path}")
         except OSError as exc:
             messagebox.showerror("导出失败", str(exc))
 
@@ -635,7 +652,10 @@ class MainWindow(ctk.CTk):
         deleted = self.db.delete_batch(batch_id)
         if deleted:
             self._remove_batch_reports(batch_id)
-            messagebox.showinfo("已删除", f"历史记录 {batch_id} 及对应报告已移除（用户真实文件未受影响）。")
+            messagebox.showinfo(
+                "已删除",
+                f"该条历史记录（{batch_id}）及对应报告已删除（你的文件未受任何影响）。",
+            )
         self.history_view.render_batches(self.db.list_batches())
 
     def _handle_clear_undone_batches(self) -> None:
@@ -643,7 +663,7 @@ class MainWindow(ctk.CTk):
         for bid in removed_ids:
             self._remove_batch_reports(bid)
         if removed_ids:
-            messagebox.showinfo("已清空", f"已移除 {len(removed_ids)} 条已撤销历史记录。")
+            messagebox.showinfo("已清空", f"已清理 {len(removed_ids)} 条已撤销的历史记录。")
         else:
             messagebox.showinfo("提示", "当前没有已撤销的历史记录。")
         self.history_view.render_batches(self.db.list_batches())
