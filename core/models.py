@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Literal
 
 ActionType = Literal["move", "rename", "quarantine_duplicate", "skip"]
-PlanSource = Literal["rule", "ai", "mock_fallback", "manual"]
+PlanSource = Literal["rule", "ai", "mock_ai", "mock_fallback", "manual"]
 ExecutionStatus = Literal["success", "skipped", "failed", "undone", "undo_conflict"]
 
 
@@ -58,6 +58,8 @@ class PlanItem:
     selected: bool = True
     requires_new_dir: bool = False
     user_approved: bool = True
+    confidence: float | None = None
+    ai_low_confidence: bool = False
 
 
 @dataclass(slots=True)
@@ -69,6 +71,7 @@ class LibraryCategoryProfile:
     extension_counts: dict[str, int] = field(default_factory=dict)
     total_files: int = 0
     subcategories: list[LibraryCategoryProfile] = field(default_factory=list)
+    sample_files: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)

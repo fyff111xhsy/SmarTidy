@@ -10,11 +10,15 @@ env/
 
 # Environment & Secrets
 .env
+.env.local
+.env.*.local
 
 # Local Database & Runtime Logs
 data/
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
 *.sqlite
 *.log
 
@@ -25,7 +29,6 @@ output_reports/
 
 # Local Developer Guide (not for GitHub)
 DEV_GUIDE.md
-PROJECT_REVIEW_BRIEF.md
 
 # Build & Packaging
 build/

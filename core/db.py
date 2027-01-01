@@ -55,6 +55,14 @@ class HistoryDB:
                     message TEXT DEFAULT '',
                     FOREIGN KEY (batch_id) REFERENCES batches(batch_id)
                 );
+
+                CREATE TABLE IF NOT EXISTS ai_cache (
+                    cache_key TEXT PRIMARY KEY,
+                    target_dir TEXT NOT NULL,
+                    confidence REAL NOT NULL,
+                    reason TEXT DEFAULT '',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
                 """
             )
 
@@ -150,3 +158,76 @@ class HistoryDB:
             conn.execute(f"DELETE FROM operations WHERE batch_id IN ({placeholders})", batch_ids)
             conn.execute(f"DELETE FROM batches WHERE batch_id IN ({placeholders})", batch_ids)
             return batch_ids
+
+    # ---------- AI 分类结果缓存（线程安全） ----------
+    def get_ai_cache(self, cache_key: str) -> dict[str, object] | None:
+        """查询单条 AI 分类缓存；未命中返回 None。"""
+        with self._lock, closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT cache_key, target_dir, confidence, reason, created_at FROM ai_cache WHERE cache_key = ?",
+                (cache_key,),
+            ).fetchone()
+            return dict(row) if row is not None else None
+
+    def get_ai_cache_many(self, cache_keys: list[str]) -> dict[str, dict[str, object]]:
+        """批量查询 AI 分类缓存（自动分块规避 SQLite 变量数量上限）。"""
+        if not cache_keys:
+            return {}
+        unique_keys = list(dict.fromkeys(cache_keys))
+        result: dict[str, dict[str, object]] = {}
+        chunk_size = 500
+        with self._lock, closing(self._connect()) as conn:
+            for start in range(0, len(unique_keys), chunk_size):
+                chunk = unique_keys[start : start + chunk_size]
+                placeholders = ",".join("?" for _ in chunk)
+                rows = conn.execute(
+                    f"SELECT cache_key, target_dir, confidence, reason, created_at "
+                    f"FROM ai_cache WHERE cache_key IN ({placeholders})",
+                    chunk,
+                ).fetchall()
+                for row in rows:
+                    row_dict = dict(row)
+                    result[str(row_dict["cache_key"])] = row_dict
+        return result
+
+    def put_ai_cache(
+        self,
+        cache_key: str,
+        target_dir: str,
+        confidence: float,
+        reason: str,
+    ) -> None:
+        """写入或覆盖单条 AI 分类缓存。"""
+        with self._lock, closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO ai_cache (cache_key, target_dir, confidence, reason, created_at)
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                """,
+                (cache_key, target_dir, float(confidence), reason),
+            )
+
+    def put_ai_cache_many(self, entries: list[tuple[str, str, float, str]]) -> None:
+        """批量写入或覆盖 AI 分类缓存。"""
+        if not entries:
+            return
+        with self._lock, closing(self._connect()) as conn, conn:
+            conn.executemany(
+                """
+                INSERT OR REPLACE INTO ai_cache (cache_key, target_dir, confidence, reason, created_at)
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                """,
+                [(k, d, float(c), r) for k, d, c, r in entries],
+            )
+
+    def count_ai_cache(self) -> int:
+        """返回当前缓存条目总数。"""
+        with self._lock, closing(self._connect()) as conn:
+            row = conn.execute("SELECT COUNT(*) FROM ai_cache").fetchone()
+            return int(row[0]) if row is not None else 0
+
+    def clear_ai_cache(self) -> int:
+        """清空全部 AI 分类缓存，返回被清除的条数。"""
+        with self._lock, closing(self._connect()) as conn, conn:
+            cursor = conn.execute("DELETE FROM ai_cache")
+            return max(0, int(cursor.rowcount))

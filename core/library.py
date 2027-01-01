@@ -43,6 +43,9 @@ _DIR_PREFIX_RE = re.compile(r"^\s*(?:[\[\(（]\s*\d+\s*[\]\)）]|\d+\s*[_\-\.、
 # 字符重合兜底阈值（宁缺毋滥，低置信度不瞎猜）
 _OVERLAP_THRESHOLD = 0.65
 
+# 每个一级/二级目录最多采集的代表性样本文件名数量（绝不读文件内容）
+_MAX_SAMPLE_FILES = 3
+
 # 严格分离的跨人群画像语义组（确保“视频”与“音频”绝不串台）
 _SEMANTIC_GROUPS: tuple[tuple[str, ...], ...] = (
     (
@@ -149,11 +152,23 @@ def _is_duplicate_dir_name(name: str) -> bool:
     return any(kw in lower_name for kw in _DUPLICATE_DIR_KEYWORDS)
 
 
-def _scan_subtree_fast(target: Path) -> tuple[dict[str, int], int, dict[int, list[Path]]]:
+def _record_sample(samples: list[str], name: str, limit: int = _MAX_SAMPLE_FILES) -> None:
+    """按稳定顺序记录少量代表性文件名（去重且不超过 limit，零文件内容读取）。"""
+    clean = name.strip()
+    if not clean or any(existing.casefold() == clean.casefold() for existing in samples):
+        return
+    samples.append(clean)
+    samples.sort(key=lambda s: (s.casefold(), s))
+    if len(samples) > limit:
+        del samples[limit:]
+
+
+def _scan_subtree_fast(target: Path) -> tuple[dict[str, int], int, dict[int, list[Path]], list[str]]:
     """基于 `os.scandir` 的单遍非递归栈遍历（不跟符号链接，减少 Windows 系统调用）。"""
     ext_counts: dict[str, int] = defaultdict(int)
     total_files = 0
     size_index: dict[int, list[Path]] = defaultdict(list)
+    sample_files: list[str] = []
 
     stack: list[Path] = [target]
     while stack:
@@ -174,6 +189,7 @@ def _scan_subtree_fast(target: Path) -> tuple[dict[str, int], int, dict[int, lis
                             if ext:
                                 ext_counts[ext] += 1
                             total_files += 1
+                            _record_sample(sample_files, name)
                             try:
                                 size = entry.stat(follow_symlinks=False).st_size
                             except OSError:
@@ -185,7 +201,7 @@ def _scan_subtree_fast(target: Path) -> tuple[dict[str, int], int, dict[int, lis
         except OSError:
             continue
 
-    return dict(ext_counts), total_files, size_index
+    return dict(ext_counts), total_files, size_index, sample_files
 
 
 def _merge_counts(target: dict[str, int], source: dict[str, int]) -> None:
@@ -229,6 +245,7 @@ def scan_library(library_dir: Path | str) -> LibraryProfile:
         ext_counts: dict[str, int] = defaultdict(int)
         total_files = 0
         sub_dirs: list[Path] = []
+        top_samples: list[str] = []
 
         try:
             with os.scandir(top_path) as it:
@@ -246,6 +263,7 @@ def scan_library(library_dir: Path | str) -> LibraryProfile:
                             if ext:
                                 ext_counts[ext] += 1
                             total_files += 1
+                            _record_sample(top_samples, name)
                             try:
                                 size = entry.stat(follow_symlinks=False).st_size
                             except OSError:
@@ -260,7 +278,7 @@ def scan_library(library_dir: Path | str) -> LibraryProfile:
         # 每个二级子目录仅扫描一次，同时合并统计到一级画像与全局大小索引
         subcategories: list[LibraryCategoryProfile] = []
         for sub_path in sorted(sub_dirs, key=lambda p: p.name):
-            sub_ext_counts, sub_total, sub_sizes = _scan_subtree_fast(sub_path)
+            sub_ext_counts, sub_total, sub_sizes, sub_samples = _scan_subtree_fast(sub_path)
             _merge_counts(ext_counts, sub_ext_counts)
             total_files += sub_total
             for size, paths in sub_sizes.items():
@@ -271,8 +289,19 @@ def scan_library(library_dir: Path | str) -> LibraryProfile:
                     path=sub_path,
                     extension_counts=sub_ext_counts,
                     total_files=sub_total,
+                    sample_files=sub_samples,
                 )
             )
+
+        # 若一级目录直接文件不足 3 个，按二级目录遍历顺序用子目录样本补齐
+        if len(top_samples) < _MAX_SAMPLE_FILES:
+            for sub_profile in subcategories:
+                for sample_name in sub_profile.sample_files:
+                    if len(top_samples) >= _MAX_SAMPLE_FILES:
+                        break
+                    _record_sample(top_samples, sample_name)
+                if len(top_samples) >= _MAX_SAMPLE_FILES:
+                    break
 
         categories.append(
             LibraryCategoryProfile(
@@ -281,6 +310,7 @@ def scan_library(library_dir: Path | str) -> LibraryProfile:
                 extension_counts=dict(ext_counts),
                 total_files=total_files,
                 subcategories=subcategories,
+                sample_files=top_samples,
             )
         )
 
@@ -290,6 +320,44 @@ def scan_library(library_dir: Path | str) -> LibraryProfile:
         files_by_size=dict(files_by_size),
         duplicate_dir=duplicate_dir,
     )
+
+
+def _top_extensions(ext_counts: dict[str, int], limit: int = 5) -> list[str]:
+    ranked = sorted(ext_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    return [ext for ext, _ in ranked[:limit]]
+
+
+def build_library_ai_catalog(
+    profile: LibraryProfile,
+) -> tuple[list[str], list[dict[str, object]]]:
+    """构建图书馆真实 1~2 级路径白名单及紧凑 AI 语义摘要（含扩展名与样本文件名）。"""
+    allowed_set: set[str] = set()
+    catalog: list[dict[str, object]] = []
+
+    for cat in profile.categories:
+        allowed_set.add(cat.name)
+        catalog.append(
+            {
+                "path": cat.name,
+                "top_exts": _top_extensions(cat.extension_counts),
+                "samples": list(cat.sample_files[:_MAX_SAMPLE_FILES]),
+                "total_files": cat.total_files,
+            }
+        )
+        for sub in cat.subcategories:
+            rel_path = f"{cat.name}/{sub.name}"
+            allowed_set.add(rel_path)
+            catalog.append(
+                {
+                    "path": rel_path,
+                    "top_exts": _top_extensions(sub.extension_counts),
+                    "samples": list(sub.sample_files[:_MAX_SAMPLE_FILES]),
+                    "total_files": sub.total_files,
+                }
+            )
+
+    catalog.sort(key=lambda item: str(item["path"]))
+    return sorted(allowed_set), catalog
 
 
 def _build_ext_index(profile: LibraryProfile) -> dict[str, LibraryCategoryProfile]:

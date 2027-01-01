@@ -25,6 +25,7 @@ ProfileKey = Literal["default", "developer", "office", "student", "designer", "c
 DuplicateKeepPolicy = Literal["oldest", "newest", "shortest_name"]
 ConflictPolicy = Literal["rename", "skip"]
 PreviewViewMode = Literal["list", "grouped"]
+AIScope = Literal["off", "smart", "full"]
 
 # 预设人群画像分类规则（参考业界常见目录管理规范与典型/偏门文件后缀分布，视频与音频彻底分离）
 RULE_PROFILES: dict[str, dict[str, object]] = {
@@ -249,6 +250,10 @@ class UserSettings:
     last_source_dir: str = ""
     last_target_dir: str = ""
     library_mappings: dict[str, dict[str, str]] = field(default_factory=dict)
+    ai_scope: AIScope = "smart"
+    ai_confidence_threshold: float = 0.65
+    ai_custom_instruction: str = ""
+    ai_enable_cache: bool = True
 
     def effective_excluded_dirs(self) -> frozenset[str]:
         """返回内置排除目录与用户自定义忽略目录的并集。"""
@@ -382,6 +387,22 @@ class UserSettings:
                 if cleaned_bucket:
                     lib_mappings[lib_key.casefold()] = cleaned_bucket
 
+        raw_ai_scope = data.get("ai_scope", "smart")
+        ai_scope = raw_ai_scope if raw_ai_scope in ("off", "smart", "full") else "smart"
+
+        raw_threshold = data.get("ai_confidence_threshold", 0.65)
+        try:
+            ai_threshold = float(raw_threshold)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            ai_threshold = 0.65
+        ai_threshold = min(0.95, max(0.3, ai_threshold))
+
+        raw_instruction = data.get("ai_custom_instruction", "")
+        if isinstance(raw_instruction, str):
+            ai_instruction = raw_instruction.replace("\r", " ").replace("\n", " ").strip()[:200]
+        else:
+            ai_instruction = ""
+
         return cls(
             appearance_mode=appearance,  # type: ignore[arg-type]
             default_organize_mode=org_mode,  # type: ignore[arg-type]
@@ -400,6 +421,10 @@ class UserSettings:
             last_source_dir=last_source if isinstance(last_source, str) else "",
             last_target_dir=last_target if isinstance(last_target, str) else "",
             library_mappings=lib_mappings,
+            ai_scope=ai_scope,  # type: ignore[arg-type]
+            ai_confidence_threshold=ai_threshold,
+            ai_custom_instruction=ai_instruction,
+            ai_enable_cache=bool(data.get("ai_enable_cache", True)),
         )
 
     @classmethod
