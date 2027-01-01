@@ -11,6 +11,8 @@ import customtkinter as ctk
 from core.models import PlanItem
 from ui import theme
 from ui.components.widgets import (
+    AI_LABEL_TO_SCOPE,
+    AI_SCOPE_LABELS,
     ORGANIZE_LABEL_TO_MODE,
     ORGANIZE_MODE_LABELS,
     build_page_header,
@@ -31,9 +33,10 @@ class PreviewView(ctk.CTkFrame):
         parent: ctk.CTkBaseClass,
         state: AppState,
         *,
-        on_generate_plan: Callable[[str, str, bool, bool], None],
+        on_generate_plan: Callable[[str, str, bool, str, str], None],
         on_execute_plan: Callable[[], None],
         on_bind_library_mapping: Callable[[str, str], None],
+        on_export_preview_plan: Callable[[], None] | None = None,
         initial_target_dir: str = "",
     ) -> None:
         super().__init__(parent, fg_color="transparent")
@@ -41,6 +44,7 @@ class PreviewView(ctk.CTkFrame):
         self._on_generate_plan = on_generate_plan
         self._on_execute_plan = on_execute_plan
         self._on_bind_library_mapping = on_bind_library_mapping
+        self._on_export_preview_plan = on_export_preview_plan
         # 保存已渲染单行的控件引用，用于单条勾选时的局部无闪烁更新（B4）
         self._row_refs: dict[int, tuple[ctk.CTkFrame, ctk.CTkLabel, ctk.BooleanVar, bool]] = {}
 
@@ -141,19 +145,56 @@ class PreviewView(ctk.CTkFrame):
         if default_lib:
             self.mode_menu.configure(state="disabled")
 
-        self.use_ai_var = ctk.BooleanVar(value=False)
-        ctk.CTkCheckBox(
+        default_ai_scope = self.app_state.user_settings.ai_scope
+        default_ai_label = AI_SCOPE_LABELS.get(default_ai_scope, "AI：智能补全（省流量）")
+        self.ai_scope_var = ctk.StringVar(value=default_ai_label)
+        self.ai_scope_menu = ctk.CTkOptionMenu(
             opt_row,
-            text="AI 优化（自动降级）",
-            variable=self.use_ai_var,
-            font=ctk.CTkFont(size=12),
-            checkbox_width=18,
-            checkbox_height=18,
-            corner_radius=theme.RADIUS_CHECKBOX,
-        ).pack(side="left", padx=(0, 14))
+            variable=self.ai_scope_var,
+            values=list(AI_SCOPE_LABELS.values()),
+            width=182,
+            height=32,
+            corner_radius=theme.RADIUS_BTN,
+            command=self._on_ai_scope_changed,
+        )
+        self.ai_scope_menu.pack(side="left", padx=(0, 8))
+
+        ai_pref_row = ctk.CTkFrame(cfg_card, fg_color="transparent")
+        ai_pref_row.grid(row=2, column=0, columnspan=5, sticky="ew", padx=14, pady=(2, 4))
+        ai_pref_row.grid_columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            ai_pref_row,
+            text="整理偏好",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=theme.COLOR_TEXT_SECONDARY,
+        ).grid(row=0, column=0, padx=(0, 8), sticky="w")
+        self.ai_instruction_entry = ctk.CTkEntry(
+            ai_pref_row,
+            height=30,
+            corner_radius=theme.RADIUS_INPUT,
+            border_color=theme.COLOR_BORDER,
+            placeholder_text="可选一句话指导 AI，例如：按课程和项目归档、发票与合同单独放...",
+        )
+        self.ai_instruction_entry.grid(row=0, column=1, padx=(0, 6), sticky="ew")
+        if self.app_state.user_settings.ai_custom_instruction:
+            self.ai_instruction_entry.insert(0, self.app_state.user_settings.ai_custom_instruction)
+        if default_ai_scope == "off":
+            self.ai_instruction_entry.configure(state="disabled")
+        ctk.CTkButton(
+            ai_pref_row,
+            text="清空",
+            width=48,
+            height=30,
+            corner_radius=theme.RADIUS_BADGE,
+            fg_color="transparent",
+            hover_color=theme.COLOR_SURFACE_MUTED,
+            text_color=theme.COLOR_TEXT_SECONDARY,
+            command=lambda: self.ai_instruction_entry.delete(0, "end"),
+        ).grid(row=0, column=2)
 
         action_row = ctk.CTkFrame(cfg_card, fg_color="transparent")
-        action_row.grid(row=2, column=0, columnspan=5, sticky="ew", padx=14, pady=(2, 12))
+        action_row.grid(row=3, column=0, columnspan=5, sticky="ew", padx=14, pady=(2, 12))
 
         self.cleanup_source_var = ctk.BooleanVar(
             value=self.app_state.user_settings.cleanup_empty_source_dirs
@@ -194,6 +235,20 @@ class PreviewView(ctk.CTkFrame):
             command=self.trigger_generate,
         )
         self.generate_btn.pack(side="right", padx=(0, 8))
+
+        self.export_plan_btn = ctk.CTkButton(
+            action_row,
+            text="导出预览方案",
+            width=108,
+            height=34,
+            corner_radius=theme.RADIUS_BTN,
+            fg_color=theme.COLOR_SURFACE_MUTED,
+            hover_color=theme.COLOR_BORDER,
+            text_color=theme.COLOR_TEXT,
+            font=ctk.CTkFont(size=12, weight="bold"),
+            command=self._trigger_export_preview_plan,
+        )
+        self.export_plan_btn.pack(side="right", padx=(0, 8))
 
         self.notice_bar = ctk.CTkLabel(
             self,
@@ -471,6 +526,23 @@ class PreviewView(ctk.CTkFrame):
     def _get_mode_key(self) -> str:
         return ORGANIZE_LABEL_TO_MODE.get(self.mode_var.get(), "type")
 
+    def _get_ai_scope(self) -> str:
+        return AI_LABEL_TO_SCOPE.get(self.ai_scope_var.get(), "smart")
+
+    def _on_ai_scope_changed(self, _value: str) -> None:
+        enabled = self._get_ai_scope() != "off"
+        self.ai_instruction_entry.configure(state="normal" if enabled else "disabled")
+
+    def set_ai_scope(self, scope: str) -> None:
+        """供设置页保存后单向同步 AI 辅助策略下拉框与偏好输入框状态。"""
+        normalized = scope if scope in AI_SCOPE_LABELS else "smart"
+        self.ai_scope_var.set(AI_SCOPE_LABELS[normalized])
+        self._on_ai_scope_changed(AI_SCOPE_LABELS[normalized])
+
+    def set_generating_stage(self, message: str) -> None:
+        """后台方案生成期间实时更新阶段进度文案。"""
+        self.notice_bar.configure(text=message)
+
     def _on_library_mode_toggled(self) -> None:
         is_lib = bool(self.library_mode_var.get())
         self.mode_menu.configure(state="disabled" if is_lib else "normal")
@@ -503,14 +575,20 @@ class PreviewView(ctk.CTkFrame):
             self.target_dir_entry.get().strip(),
             self._get_mode_key(),
             bool(self.library_mode_var.get()),
-            bool(self.use_ai_var.get()),
+            self._get_ai_scope(),
+            self.ai_instruction_entry.get().strip(),
         )
+
+    def _trigger_export_preview_plan(self) -> None:
+        if self._on_export_preview_plan is not None:
+            self._on_export_preview_plan()
 
     def set_generating(self, running: bool) -> None:
         self.generate_btn.configure(
             state="disabled" if running else "normal",
             text="生成中..." if running else "生成预览方案",
         )
+        self.export_plan_btn.configure(state="disabled" if running else "normal")
         self.exec_btn.configure(state="disabled" if running else "normal")
         if running:
             self.notice_bar.configure(text="正在后台分析目录并生成整理方案，请稍候...")
@@ -584,7 +662,9 @@ class PreviewView(ctk.CTkFrame):
             dest_fg = theme.DEST_EXISTING_FG
             dest_prefix = "📂 放入已有目录："
 
-        if not plan.selected and not is_pending:
+        if plan.ai_low_confidence:
+            card_border = theme.CARD_PENDING_BORDER
+        elif not plan.selected and not is_pending:
             card_border = theme.COLOR_BORDER
         return card_bg, card_border, dest_bg, dest_fg, dest_prefix
 
@@ -600,7 +680,15 @@ class PreviewView(ctk.CTkFrame):
         if plan.action == "quarantine_duplicate":
             return "重复隔离", theme.BADGE_DUP_BG, theme.BADGE_DUP_FG
         if plan.source == "ai":
-            return "AI 建议", theme.BADGE_AI_BG, theme.BADGE_AI_FG
+            pct = f" · {plan.confidence:.0%}" if plan.confidence is not None else ""
+            if plan.ai_low_confidence:
+                return f"AI 存疑{pct}", theme.BADGE_WARN_BG, theme.BADGE_WARN_FG
+            return f"AI 建议{pct}", theme.BADGE_AI_BG, theme.BADGE_AI_FG
+        if plan.source == "mock_ai":
+            pct = f" · {plan.confidence:.0%}" if plan.confidence is not None else ""
+            if plan.ai_low_confidence:
+                return f"离线存疑{pct}", theme.BADGE_WARN_BG, theme.BADGE_WARN_FG
+            return f"离线模拟{pct}", theme.BADGE_AI_BG, theme.BADGE_AI_FG
         if plan.source == "manual":
             return f"改派 · {plan.category}", theme.BADGE_AI_BG, theme.BADGE_AI_FG
         if will_create:
@@ -936,6 +1024,7 @@ class PreviewView(ctk.CTkFrame):
             text="执行中..." if running else "安全执行整理",
         )
         self.generate_btn.configure(state="disabled" if running else "normal")
+        self.export_plan_btn.configure(state="disabled" if running else "normal")
         if running:
             self.progress_bar.set(0)
             self.progress_label.configure(text=f"正在执行整理：0 / {total}")

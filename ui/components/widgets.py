@@ -58,6 +58,13 @@ PREVIEW_VIEW_LABELS: dict[str, str] = {
 }
 PREVIEW_LABEL_TO_VIEW: dict[str, str] = {v: k for k, v in PREVIEW_VIEW_LABELS.items()}
 
+AI_SCOPE_LABELS: dict[str, str] = {
+    "off": "AI：关闭（纯本地）",
+    "smart": "AI：智能补全（省流量）",
+    "full": "AI：全量语义整理",
+}
+AI_LABEL_TO_SCOPE: dict[str, str] = {v: k for k, v in AI_SCOPE_LABELS.items()}
+
 
 def open_in_file_manager(path: Path) -> bool:
     """在系统文件管理器中打开指定目录（路径不存在或失败时返回 False）。"""

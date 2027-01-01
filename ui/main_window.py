@@ -10,18 +10,26 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
 from core.ai_planner import enhance_plan_with_ai
-from core.config import AppConfig
+from core.config import AppConfig, ConnectionTestResult, test_ai_connection
 from core.db import HistoryDB
 from core.executor import execute_plan, undo_batch
-from core.library import generate_library_plan, scan_library
+from core.library import build_library_ai_catalog, generate_library_plan, scan_library
 from core.models import ExecutionReport, LibraryProfile, PlanItem, ScanResult
-from core.reporter import export_batch_csv, export_csv_report, export_markdown_report
+from core.reporter import (
+    export_batch_csv,
+    export_csv_report,
+    export_markdown_report,
+    export_preview_plan_csv,
+    export_preview_plan_markdown,
+)
 from core.rules import generate_rule_plan, validate_target_directory
 from core.scanner import scan_directory
 from core.settings import RULE_PROFILES, UserSettings
@@ -114,10 +122,12 @@ class MainWindow(ctk.CTk):
         footer.grid(row=9, column=0, padx=14, pady=16, sticky="ew")
 
         if self.config.mock_mode:
-            mode_badge = make_badge(footer, "离线 Mock", theme.BADGE_NEUTRAL_BG, theme.BADGE_NEUTRAL_FG)
+            self.mode_badge = make_badge(footer, "离线 Mock", theme.BADGE_NEUTRAL_BG, theme.BADGE_NEUTRAL_FG)
         else:
-            mode_badge = make_badge(footer, f"AI · {self.config.ai_model}", theme.BADGE_AI_BG, theme.BADGE_AI_FG)
-        mode_badge.pack(anchor="w", pady=(0, 10))
+            self.mode_badge = make_badge(
+                footer, f"AI · {self.config.ai_model}", theme.BADGE_AI_BG, theme.BADGE_AI_FG
+            )
+        self.mode_badge.pack(anchor="w", pady=(0, 10))
 
         self.theme_switch = ctk.CTkSwitch(
             footer,
@@ -149,6 +159,7 @@ class MainWindow(ctk.CTk):
             on_generate_plan=self._generate_plan,
             on_execute_plan=self._execute_current_plan,
             on_bind_library_mapping=self._handle_bind_library_mapping,
+            on_export_preview_plan=self._export_current_preview_plan,
             initial_target_dir=settings.last_target_dir,
         )
         self.history_view = HistoryView(
@@ -165,6 +176,10 @@ class MainWindow(ctk.CTk):
             self.app_state,
             self.config,
             on_settings_changed=self._sync_after_settings_saved,
+            on_env_config_saved=self._refresh_sidebar_mode_badge,
+            on_test_ai_connection=self._handle_test_ai_connection,
+            on_clear_ai_cache=self._handle_clear_ai_cache,
+            get_ai_cache_count=self.db.count_ai_cache,
         )
         self.pages = {
             "scan": self.scan_view,
@@ -180,6 +195,75 @@ class MainWindow(ctk.CTk):
         self.app_state.user_settings.save(self.config.settings_path)
         self.settings_view.sync_appearance_var(mode)
 
+    def _refresh_sidebar_mode_badge(self) -> None:
+        if not self.winfo_exists():
+            return
+        if self.config.mock_mode:
+            self.mode_badge.configure(
+                text="  离线 Mock  ",
+                fg_color=theme.BADGE_NEUTRAL_BG,
+                text_color=theme.BADGE_NEUTRAL_FG,
+            )
+        else:
+            self.mode_badge.configure(
+                text=f"  AI · {self.config.ai_model}  ",
+                fg_color=theme.BADGE_AI_BG,
+                text_color=theme.BADGE_AI_FG,
+            )
+
+    def _handle_test_ai_connection(
+        self,
+        probe_config: AppConfig,
+        on_done: Callable[[ConnectionTestResult], None],
+    ) -> None:
+        def worker() -> None:
+            result = test_ai_connection(probe_config)
+            self.after(0, lambda r=result: on_done(r) if self.winfo_exists() else None)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _handle_clear_ai_cache(self) -> int:
+        return self.db.clear_ai_cache()
+
+    def _export_current_preview_plan(self) -> None:
+        if self.app_state.last_scan is None or not self.app_state.current_plans:
+            messagebox.showwarning("提示", "请先生成预览方案后再导出。")
+            return
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        chosen = filedialog.asksaveasfilename(
+            title="导出预览方案到自选目录",
+            defaultextension=".md",
+            initialfile=f"smartidy_preview_{ts}.md",
+            filetypes=[
+                ("Markdown 预览方案报告", "*.md"),
+                ("CSV 表格（Excel 可直接打开）", "*.csv"),
+            ],
+        )
+        if not chosen:
+            return
+        out_path = Path(chosen)
+        source_root = self.app_state.last_scan.root_dir
+        target_root = self.app_state.target_dir or source_root
+        try:
+            if out_path.suffix.lower() == ".csv":
+                export_preview_plan_csv(
+                    self.app_state.current_plans,
+                    out_path,
+                    source_root=source_root,
+                    target_root=target_root,
+                )
+            else:
+                export_preview_plan_markdown(
+                    self.app_state.current_plans,
+                    out_path,
+                    source_root=source_root,
+                    target_root=target_root,
+                    notice=self.app_state.last_notice,
+                )
+            messagebox.showinfo("导出成功", f"预览方案已导出至：\n{out_path}")
+        except OSError as exc:
+            messagebox.showerror("导出失败", str(exc))
+
     def _sync_after_settings_saved(self) -> None:
         settings = self.app_state.user_settings
         ctk.set_appearance_mode(settings.appearance_mode)
@@ -191,6 +275,8 @@ class MainWindow(ctk.CTk):
         self.preview_view.set_cleanup_source_dirs(settings.cleanup_empty_source_dirs)
         self.preview_view.set_default_preview_view(settings.default_preview_view)
         self.preview_view.set_default_library_mode(settings.default_library_mode)
+        self.preview_view.set_ai_scope(settings.ai_scope)
+        self._refresh_sidebar_mode_badge()
 
     def _show_page(self, key: str) -> None:
         self.app_state.active_page = key
@@ -208,6 +294,7 @@ class MainWindow(ctk.CTk):
             self.history_view.render_batches(self.db.list_batches())
         elif key == "settings":
             self.settings_view.refresh_library_mappings_ui()
+            self.settings_view.refresh_env_tab_ui()
 
     def _goto_preview_with_auto_plan(self) -> None:
         """从扫描页跳转到预览页；若已扫描且暂无方案，自动触发一次预览生成。"""
@@ -260,7 +347,19 @@ class MainWindow(ctk.CTk):
         self.scan_view.show_scan_error(message)
 
     # ---------- 后台方案生成调度（B1: 避免扫描图书馆/AI 请求阻塞主线程）----------
-    def _generate_plan(self, raw_target: str, mode: str, library_mode: bool, use_ai: bool) -> None:
+    def _on_generate_stage(self, message: str) -> None:
+        if not self.winfo_exists():
+            return
+        self.preview_view.set_generating_stage(message)
+
+    def _generate_plan(
+        self,
+        raw_target: str,
+        mode: str,
+        library_mode: bool,
+        ai_scope: str,
+        user_instruction: str,
+    ) -> None:
         scan_result = self.app_state.last_scan
         if not scan_result:
             messagebox.showwarning("提示", "请先在「扫描与体检」页完成目录扫描。")
@@ -277,13 +376,19 @@ class MainWindow(ctk.CTk):
             messagebox.showwarning("提示", "开启「图书馆模式」时，请先选择现有的图书馆目标目录。")
             return
 
-        # U4: 记住最近目标目录
+        clean_scope = ai_scope if ai_scope in ("off", "smart", "full") else "smart"
+        clean_instruction = user_instruction.replace("\r", " ").replace("\n", " ").strip()[:200]
+
+        # U4: 记住最近目标目录与整理偏好
         self.app_state.user_settings.last_target_dir = raw_target
+        self.app_state.user_settings.ai_custom_instruction = clean_instruction
         self.app_state.user_settings.save(self.config.settings_path)
 
         active_categories = self.app_state.user_settings.get_active_categories()
         profile_label = str(RULE_PROFILES[self.app_state.user_settings.active_profile]["label"])
         detect_lib_dup = self.app_state.user_settings.detect_duplicates
+        confidence_threshold = self.app_state.user_settings.ai_confidence_threshold
+        enable_cache = self.app_state.user_settings.ai_enable_cache
         saved_lib_mappings = (
             self.app_state.user_settings.get_library_mapping(resolved_target)
             if library_mode
@@ -291,6 +396,9 @@ class MainWindow(ctk.CTk):
         )
 
         self.preview_view.set_generating(True)
+
+        def on_stage(stage_msg: str) -> None:
+            self.after(0, lambda m=stage_msg: self._on_generate_stage(m))
 
         def worker() -> None:
             try:
@@ -316,13 +424,26 @@ class MainWindow(ctk.CTk):
                     mode_label = ORGANIZE_MODE_LABELS.get(mode, mode)
                     notice = f"已按「{profile_label}」/ {mode_label} 生成方案"
 
-                if use_ai:
-                    allowed_dirs = [c.name for c in lib_profile.categories] if lib_profile is not None else None
+                if clean_scope in ("smart", "full"):
+                    if lib_profile is not None:
+                        allowed_dirs, library_catalog = build_library_ai_catalog(lib_profile)
+                    else:
+                        allowed_dirs = None
+                        library_catalog = None
                     ai_res = enhance_plan_with_ai(
                         plans,
                         self.config,
                         root_dir=resolved_target,
                         allowed_dirs=allowed_dirs,
+                        library_catalog=library_catalog,
+                        ai_scope=clean_scope,  # type: ignore[arg-type]
+                        user_instruction=clean_instruction,
+                        profile_label=profile_label,
+                        source_root=scan_result.root_dir,
+                        confidence_threshold=confidence_threshold,
+                        db=self.db,
+                        enable_cache=enable_cache,
+                        on_stage=on_stage,
                     )
                     plans = ai_res.plans
                     notice = f"{notice} · {ai_res.notice}"

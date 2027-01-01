@@ -8,7 +8,12 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from core.config import DEFAULT_EXCLUDED_DIRS, AppConfig
+from core.config import (
+    DEFAULT_EXCLUDED_DIRS,
+    AppConfig,
+    ConnectionTestResult,
+    save_env_config,
+)
 from core.settings import (
     RULE_PROFILES,
     UserSettings,
@@ -19,6 +24,8 @@ from core.settings import (
 )
 from ui import theme
 from ui.components.widgets import (
+    AI_LABEL_TO_SCOPE,
+    AI_SCOPE_LABELS,
     APPEARANCE_LABEL_TO_MODE,
     APPEARANCE_LABELS,
     CONFLICT_LABEL_TO_POLICY,
@@ -49,12 +56,23 @@ class SettingsView(ctk.CTkFrame):
         config: AppConfig,
         *,
         on_settings_changed: Callable[[], None],
+        on_env_config_saved: Callable[[], None] | None = None,
+        on_test_ai_connection: Callable[[AppConfig, Callable[[ConnectionTestResult], None]], None] | None = None,
+        on_clear_ai_cache: Callable[[], int] | None = None,
+        get_ai_cache_count: Callable[[], int] | None = None,
+        env_path: Path | None = None,
     ) -> None:
         super().__init__(parent, fg_color="transparent")
         self.app_state = state
         self.config = config
         self._on_settings_changed = on_settings_changed
+        self._on_env_config_saved = on_env_config_saved
+        self._on_test_ai_connection = on_test_ai_connection
+        self._on_clear_ai_cache = on_clear_ai_cache
+        self._get_ai_cache_count = get_ai_cache_count
+        self._env_path = env_path
         self._active_tab = "常规与安全"
+        self._show_api_key = False
 
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(2, weight=1)
@@ -98,6 +116,8 @@ class SettingsView(ctk.CTkFrame):
         self.tab_frames[name].grid(row=2, column=0, sticky="nsew")
         if name == "图书馆映射":
             self.refresh_library_mappings_ui()
+        elif name == "配置与环境":
+            self.refresh_env_tab_ui()
 
     # =========================================================================
     # 标签 1：常规与安全
@@ -453,31 +473,218 @@ class SettingsView(ctk.CTkFrame):
         return scroll
 
     # =========================================================================
-    # 标签 4：配置备份与环境状态
+    # 标签 4：AI 环境配置、连接测试与配置备份
     # =========================================================================
     def _build_env_tab(self) -> ctk.CTkScrollableFrame:
         scroll = ctk.CTkScrollableFrame(self, fg_color="transparent")
         scroll.grid_columnconfigure(0, weight=1)
 
+        settings = self.app_state.user_settings
+        self.env_mock_var = ctk.BooleanVar(value=self.config.mock_mode)
+        self.env_ai_scope_var = ctk.StringVar(
+            value=AI_SCOPE_LABELS.get(settings.ai_scope, "AI：智能补全（省流量）")
+        )
+        self.env_cache_var = ctk.BooleanVar(value=settings.ai_enable_cache)
+
+        # ---- 卡片 4A：AI API 与智能整理设置（热生效 · 写入 .env）----
+        env_card = build_surface_card(scroll)
+        env_card.grid(row=0, column=0, sticky="ew", pady=(0, 14))
+        env_card.grid_columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            env_card,
+            text="AI API 与智能整理设置（保存即热生效，写入本地 .env）",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            text_color=theme.COLOR_TEXT,
+        ).grid(row=0, column=0, columnspan=3, padx=16, pady=(14, 8), sticky="w")
+
+        ctk.CTkCheckBox(
+            env_card,
+            text="离线 Mock 模式（开启后零网络请求，自动启用离线文件名语义模拟）",
+            variable=self.env_mock_var,
+            corner_radius=theme.RADIUS_CHECKBOX,
+            font=ctk.CTkFont(size=12),
+        ).grid(row=1, column=0, columnspan=3, padx=16, pady=(0, 8), sticky="w")
+
+        ctk.CTkLabel(
+            env_card, text="AI API Key", font=ctk.CTkFont(size=12), text_color=theme.COLOR_TEXT_SECONDARY
+        ).grid(row=2, column=0, padx=(16, 10), pady=5, sticky="w")
+        self.env_key_entry = ctk.CTkEntry(
+            env_card,
+            height=32,
+            corner_radius=theme.RADIUS_INPUT,
+            show="•",
+            placeholder_text="填入 OpenAI / DeepSeek 兼容 API Key（仅存本地 .env）",
+        )
+        self.env_key_entry.grid(row=2, column=1, padx=4, pady=5, sticky="ew")
+        if self.config.ai_api_key:
+            self.env_key_entry.insert(0, self.config.ai_api_key)
+        self.env_key_toggle_btn = ctk.CTkButton(
+            env_card,
+            text="显示",
+            width=58,
+            height=30,
+            corner_radius=theme.RADIUS_BADGE,
+            fg_color=theme.COLOR_SURFACE_MUTED,
+            hover_color=theme.COLOR_BORDER,
+            text_color=theme.COLOR_TEXT,
+            font=ctk.CTkFont(size=11),
+            command=self._toggle_api_key_visibility,
+        )
+        self.env_key_toggle_btn.grid(row=2, column=2, padx=(4, 16), pady=5)
+
+        ctk.CTkLabel(
+            env_card, text="AI API 地址", font=ctk.CTkFont(size=12), text_color=theme.COLOR_TEXT_SECONDARY
+        ).grid(row=3, column=0, padx=(16, 10), pady=5, sticky="w")
+        self.env_url_entry = ctk.CTkEntry(
+            env_card,
+            height=32,
+            corner_radius=theme.RADIUS_INPUT,
+            placeholder_text="https://api.deepseek.com",
+        )
+        self.env_url_entry.grid(row=3, column=1, columnspan=2, padx=(4, 16), pady=5, sticky="ew")
+        self.env_url_entry.insert(0, self.config.ai_base_url)
+
+        ctk.CTkLabel(
+            env_card, text="模型名称", font=ctk.CTkFont(size=12), text_color=theme.COLOR_TEXT_SECONDARY
+        ).grid(row=4, column=0, padx=(16, 10), pady=5, sticky="w")
+        self.env_model_entry = ctk.CTkEntry(
+            env_card,
+            height=32,
+            corner_radius=theme.RADIUS_INPUT,
+            placeholder_text="deepseek-v4-flash",
+        )
+        self.env_model_entry.grid(row=4, column=1, columnspan=2, padx=(4, 16), pady=5, sticky="ew")
+        self.env_model_entry.insert(0, self.config.ai_model)
+
+        tune_row = ctk.CTkFrame(env_card, fg_color="transparent")
+        tune_row.grid(row=5, column=0, columnspan=3, sticky="ew", padx=16, pady=(8, 6))
+
+        ctk.CTkLabel(
+            tune_row, text="超时(秒)", font=ctk.CTkFont(size=12), text_color=theme.COLOR_TEXT_SECONDARY
+        ).pack(side="left", padx=(0, 6))
+        self.env_timeout_entry = ctk.CTkEntry(
+            tune_row, width=68, height=30, corner_radius=theme.RADIUS_INPUT
+        )
+        self.env_timeout_entry.pack(side="left", padx=(0, 14))
+        t_val = self.config.ai_timeout_seconds
+        self.env_timeout_entry.insert(0, str(int(t_val)) if float(t_val).is_integer() else f"{t_val:g}")
+
+        ctk.CTkLabel(
+            tune_row, text="低置信度阈值", font=ctk.CTkFont(size=12), text_color=theme.COLOR_TEXT_SECONDARY
+        ).pack(side="left", padx=(0, 6))
+        self.env_threshold_entry = ctk.CTkEntry(
+            tune_row, width=68, height=30, corner_radius=theme.RADIUS_INPUT
+        )
+        self.env_threshold_entry.pack(side="left", padx=(0, 14))
+        self.env_threshold_entry.insert(0, f"{settings.ai_confidence_threshold:.2f}")
+
+        ctk.CTkLabel(
+            tune_row, text="默认策略", font=ctk.CTkFont(size=12), text_color=theme.COLOR_TEXT_SECONDARY
+        ).pack(side="left", padx=(0, 6))
+        ctk.CTkOptionMenu(
+            tune_row,
+            variable=self.env_ai_scope_var,
+            values=list(AI_SCOPE_LABELS.values()),
+            width=182,
+            height=30,
+            corner_radius=theme.RADIUS_BTN,
+        ).pack(side="left", padx=(0, 14))
+
+        ctk.CTkCheckBox(
+            tune_row,
+            text="启用本地 AI 缓存",
+            variable=self.env_cache_var,
+            corner_radius=theme.RADIUS_CHECKBOX,
+            font=ctk.CTkFont(size=12),
+        ).pack(side="left")
+
+        act_row = ctk.CTkFrame(env_card, fg_color="transparent")
+        act_row.grid(row=6, column=0, columnspan=3, sticky="w", padx=16, pady=(6, 4))
+        ctk.CTkButton(
+            act_row,
+            text="保存 AI 与环境配置",
+            width=142,
+            height=34,
+            corner_radius=theme.RADIUS_BTN,
+            fg_color=theme.COLOR_PRIMARY,
+            hover_color=theme.COLOR_PRIMARY_HOVER,
+            font=ctk.CTkFont(size=12, weight="bold"),
+            command=self._save_env_settings,
+        ).pack(side="left", padx=(0, 8))
+
+        self.test_conn_btn = ctk.CTkButton(
+            act_row,
+            text="测试 AI 连接",
+            width=112,
+            height=34,
+            corner_radius=theme.RADIUS_BTN,
+            fg_color=theme.NAV_ACTIVE_BG,
+            hover_color=theme.COLOR_BORDER,
+            text_color=theme.NAV_ACTIVE_FG,
+            font=ctk.CTkFont(size=12, weight="bold"),
+            command=self._trigger_test_connection,
+        )
+        self.test_conn_btn.pack(side="left", padx=(0, 8))
+
+        self.clear_cache_btn = ctk.CTkButton(
+            act_row,
+            text="清空 AI 缓存",
+            width=106,
+            height=34,
+            corner_radius=theme.RADIUS_BTN,
+            fg_color=theme.BADGE_ERROR_BG,
+            hover_color=theme.COLOR_BORDER,
+            text_color=theme.BADGE_ERROR_FG,
+            font=ctk.CTkFont(size=12, weight="bold"),
+            command=self._trigger_clear_ai_cache,
+        )
+        self.clear_cache_btn.pack(side="left", padx=(0, 10))
+
+        self.cache_count_label = ctk.CTkLabel(
+            act_row,
+            text="当前缓存：0 条",
+            font=ctk.CTkFont(size=12),
+            text_color=theme.COLOR_TEXT_SECONDARY,
+        )
+        self.cache_count_label.pack(side="left")
+
+        self.conn_status_label = ctk.CTkLabel(
+            env_card,
+            text="",
+            anchor="w",
+            font=ctk.CTkFont(size=12),
+            text_color=theme.COLOR_TEXT_SECONDARY,
+        )
+        self.conn_status_label.grid(row=7, column=0, columnspan=3, padx=16, pady=(2, 2), sticky="w")
+
+        ctk.CTkLabel(
+            env_card,
+            text="隐私说明：仅发送文件名、扩展名与目录名等元信息，绝不读取或上传任何文件内容；.env 已加入 .gitignore。",
+            font=ctk.CTkFont(size=11),
+            text_color=theme.COLOR_TEXT_MUTED,
+        ).grid(row=8, column=0, columnspan=3, padx=16, pady=(2, 14), sticky="w")
+
+        # ---- 卡片 4B：配置备份与本地路径 ----
         backup_card = build_surface_card(scroll)
-        backup_card.grid(row=0, column=0, sticky="ew", pady=(0, 14))
-        backup_card.grid_columnconfigure(0, weight=1)
+        backup_card.grid(row=1, column=0, sticky="ew")
+        backup_card.grid_columnconfigure(1, weight=1)
 
         ctk.CTkLabel(
             backup_card,
-            text="配置备份与快捷操作",
+            text="配置备份与本地路径",
             font=ctk.CTkFont(size=14, weight="bold"),
             text_color=theme.COLOR_TEXT,
-        ).grid(row=0, column=0, padx=16, pady=(14, 6), sticky="w")
+        ).grid(row=0, column=0, columnspan=2, padx=16, pady=(14, 6), sticky="w")
         ctk.CTkLabel(
             backup_card,
             text="可将自定义规则、忽略目录、偏好设置与图书馆映射导出为 JSON，方便备份或迁移到新电脑。",
             font=ctk.CTkFont(size=12),
             text_color=theme.COLOR_TEXT_SECONDARY,
-        ).grid(row=1, column=0, padx=16, pady=(0, 10), sticky="w")
+        ).grid(row=1, column=0, columnspan=2, padx=16, pady=(0, 10), sticky="w")
 
         b_row = ctk.CTkFrame(backup_card, fg_color="transparent")
-        b_row.grid(row=2, column=0, sticky="w", padx=16, pady=(0, 14))
+        b_row.grid(row=2, column=0, columnspan=2, sticky="w", padx=16, pady=(0, 10))
         ctk.CTkButton(
             b_row,
             text="导出配置 JSON",
@@ -513,39 +720,122 @@ class SettingsView(ctk.CTkFrame):
             command=self._open_data_dir,
         ).pack(side="left")
 
-        env_card = build_surface_card(scroll)
-        env_card.grid(row=1, column=0, sticky="ew")
-        env_card.grid_columnconfigure(1, weight=1)
-
-        ctk.CTkLabel(
-            env_card,
-            text="AI API 与本地环境（来自 .env）",
-            font=ctk.CTkFont(size=14, weight="bold"),
-            text_color=theme.COLOR_TEXT,
-        ).grid(row=0, column=0, columnspan=2, padx=16, pady=(14, 10), sticky="w")
-
-        rows = [
-            ("离线 Mock 模式", "开启（零外部依赖）" if self.config.mock_mode else "关闭（允许调用 AI API）"),
-            ("AI API 地址", self.config.ai_base_url),
-            ("模型名称", self.config.ai_model),
-            ("API Key 状态", "已配置" if self.config.has_valid_ai_key else "未配置（自动降级本地规则）"),
+        path_rows = [
             ("本地数据库", str(self.config.db_path)),
             ("偏好设置文件", str(self.config.settings_path)),
         ]
-        for idx, (label, val) in enumerate(rows, start=1):
+        for idx, (label, val) in enumerate(path_rows, start=3):
             ctk.CTkLabel(
-                env_card, text=label, font=ctk.CTkFont(size=12), text_color=theme.COLOR_TEXT_SECONDARY
-            ).grid(row=idx, column=0, padx=16, pady=4, sticky="w")
+                backup_card, text=label, font=ctk.CTkFont(size=12), text_color=theme.COLOR_TEXT_SECONDARY
+            ).grid(row=idx, column=0, padx=(16, 10), pady=3, sticky="w")
             ctk.CTkLabel(
-                env_card, text=val, font=ctk.CTkFont(size=12, weight="bold"), text_color=theme.COLOR_TEXT
-            ).grid(row=idx, column=1, padx=16, pady=4, sticky="w")
-        ctk.CTkLabel(
-            env_card,
-            text="提示：修改根目录 .env 并重启软件即可切换任意 OpenAI 兼容 AI API。仅上传文件名元信息，不读取文件内容。",
-            font=ctk.CTkFont(size=11),
-            text_color=theme.COLOR_TEXT_MUTED,
-        ).grid(row=len(rows) + 1, column=0, columnspan=2, padx=16, pady=(6, 14), sticky="w")
+                backup_card, text=val, font=ctk.CTkFont(size=12, weight="bold"), text_color=theme.COLOR_TEXT
+            ).grid(row=idx, column=1, padx=(4, 16), pady=3, sticky="w")
+        ctk.CTkFrame(backup_card, height=10, fg_color="transparent").grid(row=5, column=0)
+
+        self.refresh_env_tab_ui()
         return scroll
+
+    def _toggle_api_key_visibility(self) -> None:
+        self._show_api_key = not self._show_api_key
+        self.env_key_entry.configure(show="" if self._show_api_key else "•")
+        self.env_key_toggle_btn.configure(text="隐藏" if self._show_api_key else "显示")
+
+    def refresh_env_tab_ui(self) -> None:
+        """刷新缓存条数与 AI 偏好控件显示。"""
+        count = self._get_ai_cache_count() if self._get_ai_cache_count is not None else 0
+        self.cache_count_label.configure(text=f"当前缓存：{count} 条")
+        settings = self.app_state.user_settings
+        self.env_ai_scope_var.set(AI_SCOPE_LABELS.get(settings.ai_scope, "AI：智能补全（省流量）"))
+        self.env_cache_var.set(settings.ai_enable_cache)
+        self.env_threshold_entry.delete(0, "end")
+        self.env_threshold_entry.insert(0, f"{settings.ai_confidence_threshold:.2f}")
+
+    def _save_env_settings(self) -> None:
+        raw_timeout = self.env_timeout_entry.get().strip()
+        try:
+            timeout = float(raw_timeout)
+        except ValueError:
+            messagebox.showerror("参数无效", "请求超时必须是大于 0 的数字（单位：秒）。")
+            return
+        if timeout <= 0:
+            messagebox.showerror("参数无效", "请求超时必须大于 0。")
+            return
+
+        raw_threshold = self.env_threshold_entry.get().strip()
+        try:
+            threshold = float(raw_threshold)
+        except ValueError:
+            messagebox.showerror("参数无效", "低置信度阈值必须是 0.30 到 0.95 之间的数字。")
+            return
+        if not (0.3 <= threshold <= 0.95):
+            messagebox.showerror("参数无效", "低置信度阈值需在 0.30 ~ 0.95 之间。")
+            return
+
+        save_env_config(
+            mock_mode=bool(self.env_mock_var.get()),
+            ai_api_key=self.env_key_entry.get(),
+            ai_base_url=self.env_url_entry.get(),
+            ai_model=self.env_model_entry.get(),
+            ai_timeout_seconds=timeout,
+            env_path=self._env_path,
+            config=self.config,
+        )
+
+        settings = self.app_state.user_settings
+        settings.ai_scope = AI_LABEL_TO_SCOPE.get(self.env_ai_scope_var.get(), "smart")  # type: ignore[assignment]
+        settings.ai_confidence_threshold = round(threshold, 2)
+        settings.ai_enable_cache = bool(self.env_cache_var.get())
+        settings.save(self.config.settings_path)
+
+        if self._on_env_config_saved is not None:
+            self._on_env_config_saved()
+        self._on_settings_changed()
+        self.conn_status_label.configure(
+            text="已保存并热生效（无需重启软件）。",
+            text_color=theme.BADGE_MATCH_FG,
+        )
+        messagebox.showinfo("已保存", "AI 与环境配置已写入本地 .env 并立即生效。")
+
+    def _trigger_test_connection(self) -> None:
+        if self._on_test_ai_connection is None:
+            return
+        raw_timeout = self.env_timeout_entry.get().strip()
+        try:
+            timeout = float(raw_timeout)
+        except ValueError:
+            timeout = 15.0
+        probe_cfg = AppConfig(
+            mock_mode=False,
+            ai_api_key=self.env_key_entry.get().strip(),
+            ai_base_url=self.env_url_entry.get().strip() or "https://api.deepseek.com",
+            ai_model=self.env_model_entry.get().strip() or "deepseek-v4-flash",
+            ai_timeout_seconds=timeout if timeout > 0 else 15.0,
+            data_dir=self.config.data_dir,
+        )
+        self.test_conn_btn.configure(state="disabled", text="测试中...")
+        self.conn_status_label.configure(
+            text="正在探测 AI API 连通性，请稍候...",
+            text_color=theme.COLOR_TEXT_SECONDARY,
+        )
+
+        def on_done(result: ConnectionTestResult) -> None:
+            if not self.winfo_exists():
+                return
+            self.test_conn_btn.configure(state="normal", text="测试 AI 连接")
+            color = theme.BADGE_MATCH_FG if result.ok else theme.BADGE_ERROR_FG
+            self.conn_status_label.configure(text=result.message, text_color=color)
+
+        self._on_test_ai_connection(probe_cfg, on_done)
+
+    def _trigger_clear_ai_cache(self) -> None:
+        if self._on_clear_ai_cache is None:
+            return
+        if not messagebox.askyesno("清空 AI 缓存", "确定清空本地 SQLite 中的 AI 分类缓存吗？\n（不影响任何历史整理记录与磁盘文件）"):
+            return
+        cleared = self._on_clear_ai_cache()
+        self.refresh_env_tab_ui()
+        messagebox.showinfo("已清空", f"已清空 {cleared} 条 AI 分类缓存。")
 
     # =========================================================================
     # 同步与交互逻辑
@@ -611,6 +901,7 @@ class SettingsView(ctk.CTkFrame):
         self._on_settings_changed()
         self.refresh_rules_ui()
         self.refresh_library_mappings_ui()
+        self.refresh_env_tab_ui()
         messagebox.showinfo("已恢复", "已恢复为默认设置。")
 
     def _select_rule_profile(self, profile_key: str) -> None:
