@@ -119,7 +119,7 @@ AI_TIMEOUT_SECONDS=15
 
 ## 开发者参考（项目结构与测试）
 
-以下信息供课程评阅与二次开发者查阅：
+以下信息供开发者与二次开发参考：
 
 ```text
 SmarTidy/
@@ -147,7 +147,7 @@ SmarTidy/
 ├── scripts/
 │   └── generate_demo_files.py # 生成首次试用演示目录
 ├── tests/                     # pytest 自动化测试
-└── docs/                      # 课程设计全套文档
+└── docs/                      # 产品需求、架构设计、测试报告、用户手册与版本记录
 ```
 
 ```powershell

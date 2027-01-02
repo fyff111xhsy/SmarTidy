@@ -255,7 +255,7 @@ _MOCK_SEMANTIC_RULES: tuple[tuple[tuple[str, ...], str, tuple[str, ...], float, 
 
 
 def estimate_ai_cost_rmb(total_tokens: int, model: str = "") -> float:
-    """按综合单价粗估单次 AI 分类的人民币成本（元），仅用于透明提示与课程报告说明。"""
+    """按综合单价粗估单次 AI 分类的人民币成本（元），用于界面成本透明提示。"""
     if total_tokens <= 0:
         return 0.0
     lower = model.lower()
@@ -565,7 +565,7 @@ def _build_library_dir_profile_system_prompt(profile_label: str, user_instructio
         '{"path": "考研数学", "intent": "考研数学复习教材、真题与课程笔记", '
         '"keywords": ["高数", "线代", "概率论", "张宇", "真题"], "avoid": ["英语资料", "财务发票"]}, '
         '{"path": "装修清单", "intent": "房屋装修报价、材料清单与采购记录", '
-        '"keywords": ["报价", "瓷砖", "预算", "水电", "软装"], "avoid": ["工作合同", "课程作业"]}]}'
+        '"keywords": ["报价", "瓷砖", "预算", "水电", "软装"], "avoid": ["工作合同", "学习笔记"]}]}'
     )
 
 
@@ -844,7 +844,7 @@ def _build_taxonomy_system_prompt(profile_label: str, user_instruction: str) -> 
         "请严格输出合法的 json 对象，示例格式：\n"
         '{"taxonomy": ['
         '{"path": "课程学习/高等数学", "desc": "高数讲义、习题、网课与复习资料"}, '
-        '{"path": "课程学习/现代软件设计", "desc": "课程PPT、源码与实验报告"}, '
+        '{"path": "课程学习/软件工程", "desc": "课程PPT、源码与实验报告"}, '
         '{"path": "财务与票据/电子发票", "desc": "发票、账单、付款截图与报销凭证"}, '
         '{"path": "图片与素材/屏幕截图", "desc": "系统截屏与页面截图"}, '
         '{"path": "软件安装包", "desc": "exe/msi/dmg 等安装程序"}]}'
@@ -1107,8 +1107,8 @@ def _build_inplace_system_prompt(
         '"target_dir": "课程学习/高等数学", "confidence": 0.94, "reason": "高数网课归入课程主题"}, '
         '{"id": 1, "analysis": "png图片且含屏幕截图关键词，尺寸适中，属于截屏记录", '
         '"target_dir": "图片与素材/屏幕截图", "confidence": 0.93, "reason": "截图图片单独细分"}, '
-        '{"id": 2, "analysis": "文件名data.csv较泛，但peers含现代软件设计实验报告，应随同目录主题归档", '
-        '"target_dir": "课程学习/现代软件设计", "confidence": 0.86, "reason": "结合同目录文件归入软工"}]}'
+        '{"id": 2, "analysis": "文件名data.csv较泛，但peers含软件工程实验报告，应随同目录主题归档", '
+        '"target_dir": "课程学习/软件工程", "confidence": 0.86, "reason": "结合同目录文件归入软工"}]}'
     )
     if locked_taxonomy:
         tax_json = json.dumps(locked_taxonomy, ensure_ascii=False)
@@ -1122,7 +1122,7 @@ def _build_inplace_system_prompt(
         )
     return (
         "你是资深本地文件语义归档专家。请将文件归入清晰、主题优先的中文目录"
-        "（最多两级，用 `/` 分隔，如：课程学习/现代软件设计、财务与票据/电子发票、图片与素材/屏幕截图、软件安装包、代码项目、其他）。\n"
+        "（最多两级，用 `/` 分隔，如：课程学习/软件工程、财务与票据/电子发票、图片与素材/屏幕截图、软件安装包、代码项目、其他）。\n"
         f"{persona_line}{pref_line}"
         f"{meta_note}"
         "严格规则：禁止包含 `..`、盘符或 Windows 非法字符；绝不修改原文件名。\n"
@@ -2417,7 +2417,7 @@ def enhance_plan_with_ai(
             taxonomy_min_files=taxonomy_min_files,
             on_stage=on_stage,
         )
-    except Exception as exc:  # noqa: BLE001 - 课程要求：外部 API 失败时优雅降级
+    except Exception as exc:  # noqa: BLE001 - 外部 API 失败时优雅降级
         _mark_fallback(plans)
         status = _extract_status_code(exc)
         reason_tag = f"http_{status}" if status is not None else type(exc).__name__

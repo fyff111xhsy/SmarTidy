@@ -20,10 +20,10 @@ def generate_demo_workspace(base_dir: Path | None = None) -> Path:
 
     # 多种格式样本文件
     files: dict[str, bytes] = {
-        "现代软件设计_期末复习重点.pdf": b"%PDF-1.4 demo course notes content A",
+        "数据结构_期末复习重点.pdf": b"%PDF-1.4 demo course notes content A",
         "2026年12月实验报告草稿.docx": b"DOCX demo lab report content",
         "课程成绩统计表.xlsx": b"XLSX demo grades",
-        "读书笔记.md": "# 现代软件设计读书笔记\n\n模块化与可回滚设计很重要。\n".encode(),
+        "读书笔记.md": "# 技术读书笔记\n\n模块化与可回滚设计很重要。\n".encode(),
         "桌面截图_20261220.png": b"\x89PNG\r\n\x1a\ndemo image bytes",
         "校园风景.jpg": b"\xff\xd8\xffdemo jpeg bytes",
         "课堂录音片段.mp3": b"ID3demo audio",
@@ -39,7 +39,7 @@ def generate_demo_workspace(base_dir: Path | None = None) -> Path:
         "4K星空壁纸.jpg": b"\xff\xd8\xffdemo wallpaper jpeg",
         "毕业设计_开题论文.docx": b"DOCX demo thesis proposal",
         # 重复文件内容完全相同但文件名不同
-        "现代软件设计_期末复习重点_副本.pdf": b"%PDF-1.4 demo course notes content A",
+        "数据结构_期末复习重点_副本.pdf": b"%PDF-1.4 demo course notes content A",
         "桌面截图_重复拷贝.png": b"\x89PNG\r\n\x1a\ndemo image bytes",
         # 大小相同但内容不同（用于验证不误判重复）
         "same_size_A.txt": b"1234567890",
@@ -91,5 +91,5 @@ if __name__ == "__main__":
     print(f"已生成模拟图书馆目录：{lib_path}")
     print(
         "请在 SmarTidy 中选择 demo_workspace 扫描，体验「原地 AI 语义整理」"
-        "或开启「图书馆模式 + AI 智能补全」投递到 demo_library（离线 Mock 模式下自动启用语义模拟）。"
+        "或勾选「按已有分类归档」+ AI 智能补全投递到 demo_library（纯离线模式下自动启用基础智能识别）。"
     )

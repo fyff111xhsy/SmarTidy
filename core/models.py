@@ -2,7 +2,7 @@
 
 文件作用：
 - 使用标准库 `dataclass(slots=True)` 定义所有核心数据结构，降低内存占用并避免拼错字段名。
-- 成员 A（core）与成员 B（ui）只需遵守这里的字段约定，即可并行开发、互不阻塞。
+- core 与 ui 模块只需遵守这里的字段约定，即可独立演进与测试。
 """
 
 from __future__ import annotations
