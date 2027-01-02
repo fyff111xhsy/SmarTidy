@@ -100,7 +100,7 @@ MOCK_MODE=false
 AI_API_KEY=sk-你的API密钥
 AI_BASE_URL=https://api.deepseek.com
 AI_MODEL=deepseek-v4-flash
-AI_TIMEOUT_SECONDS=15
+AI_TIMEOUT_SECONDS=30
 ```
 </details>
 
@@ -123,7 +123,8 @@ AI_TIMEOUT_SECONDS=15
 
 ```text
 SmarTidy/
-├── app.py                     # 程序入口（加载配置、初始化数据库、启动主窗口）
+├── DESIGN.md                  # OpenAI Codex 风格视觉与组件规范
+├── app.py                     # 程序入口（加载配置、初始化数据库、启动 PySide6 主窗口）
 ├── requirements.txt           # Python 依赖清单
 ├── pytest.ini                 # pytest 配置
 ├── .env.example               # 环境变量模板
@@ -138,12 +139,12 @@ SmarTidy/
 │   ├── db.py                  # SQLite 历史日志与识别缓存
 │   ├── executor.py            # 安全移动、冲突改名、进度回调与安全边界撤销
 │   └── reporter.py            # 预览方案与历史报告导出（Markdown / CSV）
-├── ui/                        # CustomTkinter 桌面界面层
-│   ├── theme.py               # 亮/暗双模式视觉主题 Token
+├── ui/                        # PySide6 (Qt 6) Codex 风格桌面界面层
+│   ├── theme.py               # Light/Dark 双模式 Codex 色板与全局 QSS
 │   ├── state.py               # 会话状态、分组视图与展示文案转译
-│   ├── main_window.py         # 主窗口导航壳层与异步线程调度
-│   ├── components/widgets.py  # 通用卡片、状态徽章与中文选项映射
-│   └── views/                 # 四个独立页面视图
+│   ├── main_window.py         # 分栏主窗口导航壳层与 QThreadPool 异步调度
+│   ├── components/            # 共享 Qt 组件（widgets.py）与后台任务器（workers.py）
+│   └── views/                 # 四个独立页面视图 + 虚拟化预览 Model/Delegate
 ├── scripts/
 │   └── generate_demo_files.py # 生成首次试用演示目录
 ├── tests/                     # pytest 自动化测试

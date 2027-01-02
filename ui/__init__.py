@@ -1,1 +1,1 @@
-"""SmarTidy CustomTkinter 桌面界面包。"""
+"""SmarTidy PySide6 (Qt 6) 桌面界面包。"""
